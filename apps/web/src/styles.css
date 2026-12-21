@@ -368,3 +368,5 @@ select { appearance: none; -webkit-appearance: none; background-image: linear-gr
 .fit-list li { align-items: center; }
 .btn.mt { margin-top: 12px; }
 .fit-list + .btn.block { margin-top: 12px; }
+.plan-check { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; display: inline-grid; place-items: center; flex: none; }
+.plan-check svg { width: 11px; height: 11px; stroke-width: 2.6; }

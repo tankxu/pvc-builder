@@ -5,12 +5,12 @@ import { MAX_ATTACHMENTS, prepareAttachment, type PendingAttachment } from "../.
 import type { Selection } from "../../App.tsx";
 import { Panel, toast } from "../ui.tsx";
 import { Markdown } from "../Markdown.tsx";
-import { IBrain, ICheck, IMessage, IPaperclip, IPlus, ISend, IShield, ISparkles, IStop, IWand, IAlert } from "../icons.tsx";
+import { IBrain, ICheck, IMessage, IPaperclip, IPlus, ISend, IShield, ISparkles, IStop, IAlert } from "../icons.tsx";
 
 /* ---------- 活动时间线 ---------- */
 type StepKind = "thinking" | "plan" | "validate" | "reply";
 interface Step { id: string; kind: StepKind; title: string; detail?: string; status: "running" | "done" | "warn"; body?: string; startedAt: number; endedAt?: number }
-const STEP_ICON: Record<StepKind, (p: React.SVGProps<SVGSVGElement>) => React.JSX.Element> = { thinking: IBrain, plan: IWand, validate: IShield, reply: IMessage };
+const STEP_ICON: Record<StepKind, (p: React.SVGProps<SVGSVGElement>) => React.JSX.Element> = { thinking: IBrain, plan: ISparkles, validate: IShield, reply: IMessage };
 const fmtDur = (s: Step) => { const ms = (s.endedAt ?? Date.now()) - s.startedAt; return ms < 1000 ? "" : `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`; };
 
 /** 本地展示用的消息：在服务端格式上加预览图、方案卡片、过程 */
@@ -84,7 +84,13 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, project
   const stepsRef = useRef<Step[]>([]);
   const startRef = useRef(0);
 
-  useEffect(() => { try { localStorage.setItem(storageKey(projectId), JSON.stringify(stripForStorage(messages))); } catch { /* ignore */ } }, [messages, projectId]);
+  useEffect(() => {
+    const key = storageKey(projectId);
+    const stripped = stripForStorage(messages);
+    try { localStorage.setItem(key, JSON.stringify(stripped)); return; } catch { /* 超限 */ }
+    try { localStorage.setItem(key, JSON.stringify(stripped.map((m) => ({ ...m, previews: undefined })))); return; } catch { /* 还超 */ }
+    try { localStorage.setItem(key, JSON.stringify(stripped.slice(-6).map((m) => ({ ...m, previews: undefined, steps: undefined })))); } catch { /* 放弃 */ }
+  }, [messages, projectId]);
   useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" }); }, [messages, liveText, steps]);
   useEffect(() => { if (!busy) return; const id = setInterval(() => tick((n) => n + 1), 500); return () => clearInterval(id); }, [busy]);
   useEffect(() => { const el = taRef.current; if (!el) return; el.style.height = "auto"; el.style.height = `${Math.min(160, el.scrollHeight)}px`; }, [draft]);
@@ -182,8 +188,11 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, project
               {m.content.filter((c) => c.type === "document").map((c, i) => <span key={i} className="attach-doc"><IPaperclip /> {c.name ?? "PDF"}</span>)}
               {m.role === "assistant" && m.steps && m.steps.length > 0 && <Timeline steps={m.steps} collapsed elapsedMs={m.elapsedMs} />}
               {m.content.filter((c) => c.type === "text").map((c, i) => (
-                m.role === "user" ? <div key={i} className="bubble">{(c as { text: string }).text}</div> : <Markdown key={i} className="bubble" text={(c as { text: string }).text} />
+                m.role === "user" ? <div key={i} className="bubble">{(c as { text: string }).text || "（空消息）"}</div> : <Markdown key={i} className="bubble" text={(c as { text: string }).text} />
               ))}
+              {m.role === "user" && !m.content.some((c) => c.type === "text") && !(m.previews && m.previews.length) && !m.content.some((c) => c.type === "document") && (
+                <div className="bubble">{m.content.map((c) => (c.type === "image" ? `🖼 ${c.name ?? "图片"}` : "附件")).join("、")}</div>
+              )}
               {m.plan && <PlanCard plan={m.plan} />}
               {m.usage && <span className="meta">{m.usage.toLocaleString()} tokens{m.elapsedMs ? ` · ${(m.elapsedMs / 1000).toFixed(0)} s` : ""}</span>}
             </div>
@@ -237,7 +246,7 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, project
 function PlanCard({ plan }: { plan: NonNullable<UiMessage["plan"]> }) {
   return (
     <div className="plan-card">
-      <div className="plan-head"><IWand /> <b>已应用「{plan.name}」</b></div>
+      <div className="plan-head"><span className="plan-check"><ICheck /></span> <b>已应用「{plan.name}」</b></div>
       <div className="plan-stats">
         <span><b>{plan.nodes}</b> 接头</span><span><b>{plan.segments}</b> 管</span><span><b>{(plan.totalCutLength / 1000).toFixed(2)}</b> m</span><span><b>{plan.sticks}</b> 根整管</span>
       </div>

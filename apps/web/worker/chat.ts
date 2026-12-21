@@ -217,7 +217,7 @@ export async function chatStream(env: Env, req: ChatRequest, emit: (e: ChatEvent
   if (req.assembly) {
     try { current = parseAssembly(req.assembly); } catch { current = null; }
   }
-  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, ...(env.ANTHROPIC_BASE_URL ? { baseURL: env.ANTHROPIC_BASE_URL } : {}) });
   const convo: Anthropic.MessageParam[] = req.messages.map((m) => ({ role: m.role, content: m.content.map(toAnthropicContent) }));
   const usage = { input: 0, output: 0 };
   let fullText = "";

@@ -41,6 +41,5 @@ export const IHelp = (p: P) => <svg {...base(p)}><circle cx="12" cy="12" r="9" /
 export const IPaperclip = (p: P) => <svg {...base(p)}><path d="m21 11.5-8.6 8.6a5 5 0 0 1-7-7l9-9a3.3 3.3 0 0 1 4.7 4.7l-9 9a1.6 1.6 0 0 1-2.3-2.3l8.3-8.3" /></svg>;
 export const ISend = (p: P) => <svg {...base(p)}><path d="M21 3 10.5 13.5M21 3l-7 18-3.5-7.5L3 10l18-7Z" /></svg>;
 export const IBrain = (p: P) => <svg {...base(p)}><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 1 5.5A3 3 0 0 0 9 20a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3ZM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-1 5.5A3 3 0 0 1 15 20a3 3 0 0 1-3-3" /></svg>;
-export const IWand = (p: P) => <svg {...base(p)}><path d="m4 20 10-10M14 4l.9 2.1L17 7l-2.1.9L14 10l-.9-2.1L11 7l2.1-.9L14 4ZM19 12l.6 1.4L21 14l-1.4.6L19 16l-.6-1.4L17 14l1.4-.6L19 12Z" /></svg>;
 export const IShield = (p: P) => <svg {...base(p)}><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z" /><path d="m9 12 2 2 4-4" /></svg>;
 export const IMessage = (p: P) => <svg {...base(p)}><path d="M4 5h16v11H8l-4 4V5Z" /></svg>;

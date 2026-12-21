@@ -10,4 +10,6 @@ export interface Env {
   CLAUDE_MODEL: string;
   /** wrangler secret put ANTHROPIC_API_KEY */
   ANTHROPIC_API_KEY?: string;
+  /** 仅本地开发：指向假的 Anthropic 服务做端到端测试 */
+  ANTHROPIC_BASE_URL?: string;
 }
