@@ -153,7 +153,7 @@ function labelTexture(text: string, color: string): THREE.CanvasTexture {
 function AxesGizmo({ dark }: { dark: boolean }) {
   const { tweenCamera } = useGizmoContext();
   return (
-    <group scale={1}>
+    <group scale={40}>
       {AXES.map((a) => {
         const d = new THREE.Vector3(...a.dir);
         const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);

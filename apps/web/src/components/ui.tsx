@@ -2,15 +2,18 @@ import { useEffect, useState, type ReactNode } from "react";
 import { IX } from "./icons.tsx";
 
 /* ---------- 浮动面板 ---------- */
-export function Panel({ title, onClose, children, className = "", footer, width }: {
-  title?: ReactNode; onClose?: () => void; children: ReactNode; className?: string; footer?: ReactNode; width?: number;
+export function Panel({ title, onClose, children, className = "", footer, width, actions }: {
+  title?: ReactNode; onClose?: () => void; children: ReactNode; className?: string; footer?: ReactNode; width?: number; actions?: ReactNode;
 }) {
   return (
     <section className={`panel ${className}`} style={width ? { width } : undefined}>
       {(title || onClose) && (
         <header className="panel-head">
           <div className="panel-title">{title}</div>
-          {onClose && <IconButton label="关闭" onClick={onClose}><IX /></IconButton>}
+          <div className="panel-actions">
+            {actions}
+            {onClose && <IconButton label="关闭" onClick={onClose}><IX /></IconButton>}
+          </div>
         </header>
       )}
       <div className="panel-scroll">{children}</div>

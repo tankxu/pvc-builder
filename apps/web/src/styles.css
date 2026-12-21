@@ -360,3 +360,4 @@ select { appearance: none; -webkit-appearance: none; background-image: linear-gr
 .kbd-hint { font-size: 11px; color: var(--text-3); margin-right: 4px; }
 @media (max-width: 820px) { .kbd-hint { display: none; } }
 .attach-doc svg { width: 13px; height: 13px; }
+.panel-actions { display: flex; align-items: center; gap: 4px; }

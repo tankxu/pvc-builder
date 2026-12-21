@@ -5,7 +5,7 @@ import { MAX_ATTACHMENTS, prepareAttachment, type PendingAttachment } from "../.
 import type { Selection } from "../../App.tsx";
 import { Panel, toast } from "../ui.tsx";
 import { Markdown } from "../Markdown.tsx";
-import { IBrain, ICheck, IMessage, IPaperclip, ISend, IShield, ISparkles, IStop, IWand, IAlert } from "../icons.tsx";
+import { IBrain, ICheck, IMessage, IPaperclip, IPlus, ISend, IShield, ISparkles, IStop, IWand, IAlert } from "../icons.tsx";
 
 /* ---------- 活动时间线 ---------- */
 type StepKind = "thinking" | "plan" | "validate" | "reply";
@@ -158,7 +158,12 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, project
   const canSend = aiEnabled && (draft.trim().length > 0 || pending.length > 0);
 
   return (
-    <Panel title={<>AI 自动搭 {!aiEnabled && <span className="badge">未启用</span>}</>} onClose={onClose} className="chat-panel">
+    <Panel
+      title={<>AI 自动搭 {!aiEnabled && <span className="badge">未启用</span>}</>}
+      onClose={onClose}
+      className="chat-panel"
+      actions={messages.length > 0 && !busy ? <button type="button" className="btn ghost sm" onClick={() => { setMessages([]); toast("已开始新对话"); }}><IPlus /> 新对话</button> : null}
+    >
       <div className="chat">
         <div className="chat-log" ref={logRef}>
           {messages.length === 0 && !busy && (
@@ -215,7 +220,6 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, project
             <div className="composer-bar">
               <button type="button" className="btn ghost sm" title="添加图片 / PDF / 文本" onClick={() => fileRef.current?.click()} disabled={busy || !aiEnabled}><IPaperclip /> 附件</button>
               <input ref={fileRef} type="file" multiple accept="image/*,application/pdf,.txt,.md,.csv,.json" hidden onChange={(e) => { if (e.target.files) void addFiles(e.target.files); e.target.value = ""; }} />
-              {messages.length > 0 && !busy && <button type="button" className="btn ghost sm" onClick={() => { setMessages([]); toast("已开始新对话"); }}>新对话</button>}
               <span className="grow" />
               {busy ? (
                 <button type="button" className="btn sm" onClick={() => abortRef.current?.abort()}><IStop /> 停止</button>
