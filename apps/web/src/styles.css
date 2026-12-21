@@ -44,7 +44,7 @@ small { font-size: 11px; }
 .canvas { position: absolute; inset: 0; }
 .canvas canvas { display: block; outline: none; }
 .float { position: absolute; z-index: 5; }
-.top-left { top: 14px; left: 14px; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; }
+.top-left { top: 14px; left: 14px; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; white-space: nowrap; }
 .top-center { top: 14px; left: 50%; transform: translateX(-50%); padding: 7px 14px; font-size: 12px; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
 .top-right { top: 14px; right: 14px; display: flex; align-items: center; gap: 4px; padding: 5px 6px; }
 .top-left, .top-center, .top-right, .dock, .edge-tab, .panel {
@@ -54,11 +54,11 @@ small { font-size: 11px; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 650; letter-spacing: -.01em; font-size: 13.5px; white-space: nowrap; }
 .logo { width: 22px; height: 22px; display: block; }
 .divider { width: 1px; height: 18px; background: var(--line-strong); margin: 0 4px; }
-.title-input { border: 0; background: transparent; width: 200px; padding: 4px 6px; border-radius: 6px; font-weight: 500; }
+.title-input { border: 0; background: transparent; width: 200px; flex: 0 1 200px; min-width: 80px; padding: 4px 6px; border-radius: 6px; font-weight: 500; }
 .title-input:hover { background: var(--hover); }
 .title-input:focus { outline: none; background: var(--input-bg); box-shadow: 0 0 0 2px var(--accent-soft); }
-.pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.badge { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: var(--panel-3); color: var(--text-2); margin-left: 6px; font-weight: 500; }
+.pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; white-space: nowrap; flex: none; }
+.badge { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: var(--panel-3); color: var(--text-2); margin-left: 6px; font-weight: 500; white-space: nowrap; flex: none; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
 .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
