@@ -30,6 +30,15 @@ export interface StickPlan {
   count: number;
   wasteMm: number;
 }
+export interface PartLine {
+  id: string;
+  name: string;
+  qty: number;
+  description: string;
+  printNotes: string;
+  file: string;
+  placed: boolean;
+}
 export interface Bom {
   name: string;
   pipe: PipeSpec;
@@ -38,6 +47,7 @@ export interface Bom {
   totalCutLength: number;
   sticks: StickPlan;
   fittings: FittingLine[];
+  parts: PartLine[];
   warnings: string[];
   errors: string[];
 }
@@ -130,6 +140,7 @@ export function buildBom(resolved: ResolvedAssembly, pipes: PipeLibrary = new Pi
     totalCutLength,
     sticks: allLengths.length ? planSticks(allLengths, stickLength, kerf) : { stickLength, kerf, sticks: [], count: 0, wasteMm: 0 },
     fittings: [...fitMap.values()],
+    parts: (asm.parts ?? []).map((p) => ({ id: p.id, name: p.name, qty: p.qty, description: p.description, printNotes: p.printNotes, file: `part_${p.id}.stl`.replace(/[\/"\s]/g, "-"), placed: Boolean(p.placement) })),
     warnings: resolved.warnings,
     errors: resolved.errors,
   };
@@ -153,6 +164,13 @@ export function formatBom(bom: Bom): string {
   lines.push("|---|---:|---:|---:|---:|---|");
   for (const f of bom.fittings)
     lines.push(`| ${f.label} (${f.key}) | ${f.qty} | Ø${f.dims.boreDiameter} | ${f.dims.socketDepth} | ${f.dims.stop} | ${f.file} |`);
+  if (bom.parts.length) {
+    lines.push("");
+    lines.push("## 打印零件");
+    lines.push("| 零件 | 数量 | 说明 | 打印建议 | STL |");
+    lines.push("|---|---:|---|---|---|");
+    for (const p of bom.parts) lines.push(`| ${p.name} | ${p.qty} | ${p.description} | ${p.printNotes} | ${p.file} |`);
+  }
   if (bom.warnings.length) {
     lines.push("");
     lines.push("## 警告");

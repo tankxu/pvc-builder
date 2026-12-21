@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { FittingRefSchema, FittingOptionsSchema, computeFittingDims, portsOf, type Vec3 } from "./fittings.js";
 import { PipeLibrary } from "./pipes.js";
+import { PartSchema } from "./parts.js";
 import { add, angleBetween, length, normalize, rotateEuler, scale, sub } from "./math.js";
 
 const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
@@ -40,6 +41,8 @@ export const AssemblySchema = z.object({
   fitting: FittingOptionsSchema.prefault({}),
   nodes: z.array(NodeSchema),
   segments: z.array(SegmentSchema),
+  /** 自定义打印零件（铰链、卡扣、脚垫……） */
+  parts: z.array(PartSchema).default([]),
   notes: z.array(z.string()).default([]),
 });
 export type Assembly = z.infer<typeof AssemblySchema>;

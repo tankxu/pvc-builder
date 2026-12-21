@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Assembly, Bom } from "@pvc/core";
 import { formatBom } from "@pvc/core";
-import { downloadBytes, fittingStl } from "../geometry.ts";
+import { downloadBytes, fittingStl, partBuild, type PartBuild } from "../geometry.ts";
 import { IDownload } from "./icons.tsx";
 import { toast } from "./ui.tsx";
 
@@ -63,6 +63,14 @@ export function BomPanel({ assembly, bom }: { assembly: Assembly; bom: Bom }) {
         </button>
       )}
 
+      {(assembly.parts ?? []).length > 0 && (
+        <>
+          <div className="sec-title">打印零件 · 自定义</div>
+          <ul className="fit-list">
+            {assembly.parts.map((p) => <PartRow key={p.id} assembly={assembly} part={p} />)}
+          </ul>
+        </>
+      )}
       {bom.warnings.length > 0 && <div className="callout warn">{bom.warnings.map((w, i) => <p key={i}>{w}</p>)}</div>}
       {bom.errors.length > 0 && <div className="callout error">{bom.errors.map((w, i) => <p key={i}>{w}</p>)}</div>}
 
@@ -70,5 +78,31 @@ export function BomPanel({ assembly, bom }: { assembly: Assembly; bom: Bom }) {
         <button type="button" className="btn ghost sm" onClick={() => downloadBytes(`${assembly.name || "bom"}.md`, formatBom(bom), "text/markdown")}>导出 BOM (Markdown)</button>
       </div>
     </div>
+  );
+}
+
+function PartRow({ assembly, part }: { assembly: Assembly; part: Assembly["parts"][number] }) {
+  const [b, setB] = useState<PartBuild | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setB(null); setErr(null);
+    partBuild(assembly, part).then((x) => alive && setB(x)).catch((e) => alive && setErr((e as Error).message));
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(part), assembly.pipe, assembly.fitting.clearance]);
+  return (
+    <li>
+      <div className="fit-main">
+        <div className="fit-title">{part.name} <span className="dim">× {part.qty}</span></div>
+        {part.description && <div className="dim">{part.description}</div>}
+        {b && <div className="dim">{b.size.map((v) => v.toFixed(0)).join(" × ")} mm · {b.volumeCm3.toFixed(1)} cm³{part.printNotes ? ` · ${part.printNotes}` : ""}</div>}
+        {b?.problems.length ? <div className="warn small">{b.problems.join("；")}</div> : null}
+        {err && <div className="error small">生成失败：{err}</div>}
+      </div>
+      <button type="button" className="btn sm" disabled={!b} onClick={() => b && downloadBytes(`part_${part.id}.stl`, b.stl, "model/stl")}>
+        {b ? <IDownload /> : <span className="spinner" />} STL
+      </button>
+    </li>
   );
 }

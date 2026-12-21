@@ -5,7 +5,7 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { FITTING_TYPES, MIN_PORT_ANGLE_DEG, PipeLibrary, buildBom, resolveAssembly, type Assembly } from "@pvc/core";
+import { FITTING_TYPES, MIN_PORT_ANGLE_DEG, PartSchema, PipeLibrary, buildBom, parseAssembly, resolveAssembly, validatePartStatic, type Assembly, type Part } from "@pvc/core";
 import { graphToAssembly } from "@pvc/core/ai";
 import type { Env } from "./env.js";
 import { HttpError } from "./util.js";
@@ -86,6 +86,95 @@ const PLAN_TOOL: Anthropic.Tool = {
   },
 };
 
+const VEC3 = { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 } as const;
+const PARTS_TOOL: Anthropic.Tool = {
+  name: "propose_parts",
+  description:
+    "添加或替换自定义 3D 打印零件（铰链、门闩、卡扣、脚垫、挂钩、板材固定夹等任何接头以外的东西）。每个零件用命名基本体 + 布尔运算描述，程序渲染成 STL。坐标 mm、零件本地坐标、Z 向上、基本体默认以原点为中心；pipeClamp/socket 的内径会自动等于当前管材外径 + 间隙。",
+  strict: true,
+  input_schema: {
+    type: "object",
+    properties: {
+      mode: { type: "string", enum: ["add", "replace"], description: "add 追加（同 id 覆盖），replace 用这批零件替换全部现有零件" },
+      parts: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            id: { type: "string", description: "短 id，如 hinge、latch" },
+            name: { type: "string", description: "中文名" },
+            description: { type: "string", description: "用途、装在哪根管/哪个接头上、怎么固定" },
+            qty: { type: "integer", description: "数量" },
+            printNotes: { type: "string", description: "材料、打印朝向、是否要支撑" },
+            shapes: {
+              type: "array",
+              description: "基本体列表",
+              items: {
+                type: "object",
+                properties: {
+                  name: { type: "string" },
+                  kind: { type: "string", enum: ["box", "cylinder", "sphere", "tube", "pipeClamp", "socket", "wedge"] },
+                  size: { ...VEC3, description: "box/wedge 的 [x,y,z]；其它 kind 填 [0,0,0]" },
+                  params: {
+                    type: "object",
+                    description: "cylinder: d,h(,d2)；sphere: d；tube: od,id,h；pipeClamp: width,wall(,gap)；socket: depth,wall(,floor)；box/wedge 不用（填 {}）。用不到的键填 0",
+                    properties: { d: { type: "number" }, d2: { type: "number" }, h: { type: "number" }, od: { type: "number" }, id: { type: "number" }, width: { type: "number" }, wall: { type: "number" }, gap: { type: "number" }, depth: { type: "number" }, floor: { type: "number" } },
+                    required: ["d", "d2", "h", "od", "id", "width", "wall", "gap", "depth", "floor"],
+                    additionalProperties: false,
+                  },
+                  rotate: { ...VEC3, description: "绕 X、Y、Z 的旋转（度），先旋转后平移" },
+                  translate: VEC3,
+                },
+                required: ["name", "kind", "size", "params", "rotate", "translate"],
+                additionalProperties: false,
+              },
+            },
+            ops: {
+              type: "array",
+              description: "布尔运算列表，按顺序执行；difference = 第一个输入减去其余",
+              items: {
+                type: "object",
+                properties: {
+                  name: { type: "string" },
+                  op: { type: "string", enum: ["union", "difference", "intersection", "hull"] },
+                  inputs: { type: "array", items: { type: "string" } },
+                  rotate: VEC3,
+                  translate: VEC3,
+                },
+                required: ["name", "op", "inputs", "rotate", "translate"],
+                additionalProperties: false,
+              },
+            },
+            result: { type: "string", description: "最终实体的名字" },
+            placement: {
+              type: "object",
+              description: "在装配坐标里的位置与旋转；不摆放时 position 填 [0,0,-1]（程序视为未摆放）",
+              properties: { position: VEC3, rotation: VEC3 },
+              required: ["position", "rotation"],
+              additionalProperties: false,
+            },
+          },
+          required: ["id", "name", "description", "qty", "printNotes", "shapes", "ops", "result", "placement"],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ["mode", "parts"],
+    additionalProperties: false,
+  },
+};
+
+const PARTS_GUIDE = `
+零件设计（propose_parts）要点：
+- 基本体默认中心在原点：box(size)、cylinder(d,h 沿 Z)、sphere(d)、tube(od,id,h)、wedge(size，直角三棱柱)。
+- pipeClamp(width,wall,gap)：抱在当前管上的箍，内径自动 = 管外径 + 间隙，轴向 Z；gap>0 在 +X 侧开口，可配螺丝夹紧或做卡扣。
+- socket(depth,wall,floor)：套在管端的承口杯，口朝 +Z。
+- 螺丝孔就用 cylinder 做 difference：M3 自攻孔 d=2.6，M4 过孔 d=4.4，M5 过孔 d=5.4。
+- 壁厚 ≥ 3 mm，活动配合留 0.3–0.5 mm 间隙，零件最大 256 mm。
+- 典型做法：铰链 = pipeClamp(门框管) + 耳片 box + 销孔，另一半 pipeClamp(门扇管) + 耳片；门闩 = 滑块 + 导轨箍；脚垫 = socket + 加宽底盘；板材夹 = pipeClamp + 带螺丝孔的平台。
+- 给每个零件写清楚装在哪根管的哪个高度（placement 用装配坐标），数量算对（一扇门通常 2 个铰链 + 1 个门闩）。
+`;
+
 function stableSystem(pipeId: string): string {
   const p = pipes.get(pipeId);
   const fittings = Object.entries(FITTING_TYPES).map(([id, f]) => `${id}（${f.label}，${f.ports.length} 口）`).join("、");
@@ -101,6 +190,8 @@ function stableSystem(pipeId: string): string {
 5. 用户没说的尺寸自己定合理值并写进 notes。多个零件都要连成一体。
 6. 简单优先：能用直角解决的地方用直角（标准件更省打印时间），确实需要斜向时大胆用斜管。
 
+除了管和接头，用户常常还需要活动件和附件（门的铰链和门闩、固定板材的夹子、脚垫、挂钩、滑轨……）。这些用 propose_parts 设计成可打印零件，别只在文字里说"需要一个铰链"。
+${PARTS_GUIDE}
 回复用中文，简洁。调用工具前后不必复述整个方案，说清改了什么、关键尺寸和注意事项即可。
 
 当前管材：${p.label}，外径 ${p.od} mm。`;
@@ -112,7 +203,8 @@ function assemblyContext(asm: Assembly | null): string {
   const segs = asm.segments
     .map((s) => `${"node" in s.from ? s.from.node : `free(${s.from.free.map(Math.round)})`}→${"node" in s.to ? s.to.node : `free(${s.to.free.map(Math.round)})`}`)
     .join("; ");
-  return `当前画布上的方案「${asm.name}」：\n节点：${nodes}\n连线：${segs}\n如需修改，请提交完整的新方案。`;
+  const parts = (asm.parts ?? []).length ? `\n零件：${asm.parts.map((p) => `${p.id}「${p.name}」×${p.qty}${p.placement ? `@(${p.placement.position.map(Math.round)})` : ""}`).join("; ")}` : "";
+  return `当前画布上的方案「${asm.name}」：\n节点：${nodes}\n连线：${segs}${parts}\n如需修改结构，请提交完整的新方案（propose_plan）；零件用 propose_parts 增改。`;
 }
 
 function toAnthropicContent(c: z.infer<typeof ChatContentSchema>): Anthropic.ContentBlockParam {
@@ -131,13 +223,35 @@ export type ChatEvent =
   | { type: "done"; text: string; usage: { input: number; output: number }; toolRounds: number }
   | { type: "error"; message: string };
 
+type PartsResult = { ok: true; assembly: Assembly; added: Part[] } | { ok: false; error: string };
+function handleParts(input: unknown, current: Assembly | null): PartsResult {
+  const req = z.object({ mode: z.enum(["add", "replace"]), parts: z.array(z.unknown()).min(1).max(20) }).safeParse(input);
+  if (!req.success) return { ok: false, error: `参数不合法：${req.error.message.slice(0, 300)}` };
+  const added: Part[] = [];
+  const errors: string[] = [];
+  for (const raw of req.data.parts) {
+    // 未摆放约定：position [0,0,-1]
+    const r = PartSchema.safeParse(raw);
+    if (!r.success) { errors.push(r.error.issues.slice(0, 3).map((i) => `${i.path.join(".")}: ${i.message}`).join("；")); continue; }
+    const part = r.data;
+    if (part.placement && part.placement.position[2] < 0 && part.placement.position[0] === 0 && part.placement.position[1] === 0) part.placement = undefined;
+    const problems = validatePartStatic(part);
+    if (problems.length) { errors.push(problems.join("；")); continue; }
+    added.push(part);
+  }
+  if (errors.length) return { ok: false, error: `零件校验失败，请修正后重新提交：\n- ${errors.join("\n- ")}` };
+  const base = current ?? parseAssembly({ version: 1, name: "零件", pipe: pipes.defaultId, nodes: [], segments: [] });
+  const existing = req.data.mode === "replace" ? [] : (base.parts ?? []).filter((p) => !added.some((a) => a.id === p.id));
+  return { ok: true, assembly: { ...base, parts: [...existing, ...added] } as Assembly, added };
+}
+
 export async function chatStream(env: Env, req: ChatRequest, emit: (e: ChatEvent) => Promise<void> | void): Promise<{ text: string; usage: { input: number; output: number }; plans: number }> {
   if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, "AI 未启用：管理员还没有配置 ANTHROPIC_API_KEY");
   if (!pipes.has(req.pipe)) throw new HttpError(400, `未知管材 ${req.pipe}`);
   if (req.messages[req.messages.length - 1].role !== "user") throw new HttpError(400, "最后一条必须是用户消息");
   let current: Assembly | null = null;
   if (req.assembly) {
-    try { current = (await import("@pvc/core")).parseAssembly(req.assembly); } catch { current = null; }
+    try { current = parseAssembly(req.assembly); } catch { current = null; }
   }
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const convo: Anthropic.MessageParam[] = req.messages.map((m) => ({ role: m.role, content: m.content.map(toAnthropicContent) }));
@@ -154,7 +268,7 @@ export async function chatStream(env: Env, req: ChatRequest, emit: (e: ChatEvent
         { type: "text", text: assemblyContext(current) },
       ],
       messages: convo,
-      tools: [PLAN_TOOL],
+      tools: [PLAN_TOOL, PARTS_TOOL],
       thinking: { type: "adaptive", display: "summarized" },
       output_config: { effort: "medium" },
     });
@@ -167,7 +281,7 @@ export async function chatStream(env: Env, req: ChatRequest, emit: (e: ChatEvent
       lastProgress = now;
       void emit({ type: "progress", nodes: (partial.match(/"position"/g) ?? []).length, segments: (partial.match(/"from"/g) ?? []).length });
     });
-    stream.on("contentBlock", (block) => { if (block.type === "tool_use") void emit({ type: "status", message: "收到方案，正在选接头并校验…" }); });
+    stream.on("contentBlock", (block) => { if (block.type === "tool_use") void emit({ type: "status", message: block.name === "propose_parts" ? "收到零件设计，正在校验…" : "收到方案，正在选接头并校验…" }); });
     const final = await stream.finalMessage();
     usage.input += final.usage.input_tokens;
     usage.output += final.usage.output_tokens;
@@ -179,6 +293,17 @@ export async function chatStream(env: Env, req: ChatRequest, emit: (e: ChatEvent
     if (toolUses.length === 0) break;
     const results: Anthropic.ToolResultBlockParam[] = [];
     for (const tu of toolUses) {
+      if (tu.name === "propose_parts") {
+        const r = handleParts(tu.input, current);
+        if (!r.ok) { results.push({ type: "tool_result", tool_use_id: tu.id, content: r.error }); continue; }
+        const cur = r.assembly;
+        current = cur;
+        plans++;
+        const bom = buildBom(resolveAssembly(cur, pipes), pipes);
+        await emit({ type: "plan", assembly: cur, summary: { nodes: cur.nodes.length, segments: cur.segments.length, totalCutLength: bom.totalCutLength, sticks: bom.sticks.count }, problems: [] });
+        results.push({ type: "tool_result", tool_use_id: tu.id, content: `零件已加入方案：${r.added.map((p) => `${p.name}×${p.qty}`).join("、")}。现在共 ${cur.parts.length} 种零件。请用一两句话告诉用户零件怎么装。` });
+        continue;
+      }
       const parsed = PlanInputSchema.safeParse(tu.input);
       if (!parsed.success) {
         results.push({ type: "tool_result", tool_use_id: tu.id, is_error: true, content: `参数不合法：${parsed.error.message.slice(0, 500)}` });

@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { OrbitControls, Grid, GizmoHelper, useGizmoContext } from "@react-three/drei";
 import * as THREE from "three";
-import { worldPorts, type Assembly, type ResolvedAssembly, type Vec3 } from "@pvc/core";
-import { fittingGeometry } from "../geometry.ts";
+import { worldPorts, type Assembly, type Part, type ResolvedAssembly, type Vec3 } from "@pvc/core";
+import { fittingGeometry, partBuild } from "../geometry.ts";
 import { fittingDims, nodeSpec, pipes, usedPorts } from "../model.ts";
 import type { Selection } from "../App.tsx";
 
@@ -96,6 +96,26 @@ function FittingMesh({ a, node, selected, onSelect, onSelectPort, showPorts, fit
             </mesh>
           );
         })}
+    </group>
+  );
+}
+
+const PART_COLOR = "#f0b35a";
+function PartMesh({ a, part }: { a: Assembly; part: Part }) {
+  const [geom, setGeom] = useState<THREE.BufferGeometry | null>(null);
+  const key = JSON.stringify({ ...part, qty: undefined }) + a.pipe + a.fitting.clearance;
+  useEffect(() => {
+    let alive = true;
+    setGeom(null);
+    partBuild(a, part).then((b) => alive && setGeom(b.geometry)).catch((e) => console.error("part build failed", part.id, e));
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  if (!part.placement || !geom) return null;
+  const quat = quatFromEuler(part.placement.rotation);
+  return (
+    <group position={part.placement.position} quaternion={quat}>
+      <mesh geometry={geom}><meshStandardMaterial color={PART_COLOR} roughness={0.6} /></mesh>
     </group>
   );
 }
@@ -241,6 +261,7 @@ export function Scene({ assembly, resolved, selection, onSelect, theme }: {
             onSelectPort={(port) => onSelect({ type: "port", node: n.id, port })}
           />
         ))}
+        {(assembly.parts ?? []).filter((p) => p.placement).map((p) => <PartMesh key={p.id} a={assembly} part={p} />)}
         {resolved.segments.map((s) => {
           const a = "free" in s.from ? s.from.free : s.from.stopPoint;
           const b = "free" in s.to ? s.to.free : s.to.stopPoint;
