@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Canvas, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { OrbitControls, Grid, GizmoHelper, GizmoViewport } from "@react-three/drei";
 import * as THREE from "three";
 import { worldPorts, type Assembly, type FittingTypeId, type ResolvedAssembly, type Vec3 } from "@pvc/core";
@@ -117,6 +117,18 @@ function PipeMesh({ from, to, radius, selected, onSelect }: { from: Vec3; to: Ve
   );
 }
 
+/** 场景尺度变化时同步相机的裁剪面（Canvas 的 camera 参数只在创建时生效） */
+function CameraRange({ extent }: { extent: number }) {
+  const camera = useThree((s) => s.camera);
+  useEffect(() => {
+    if (!("isPerspectiveCamera" in camera)) return;
+    camera.near = 2;
+    camera.far = Math.max(100000, extent * 50);
+    camera.updateProjectionMatrix();
+  }, [camera, extent]);
+  return null;
+}
+
 export function Scene({ assembly, resolved, selection, onSelect, theme }: {
   assembly: Assembly;
   resolved: ResolvedAssembly;
@@ -143,9 +155,9 @@ export function Scene({ assembly, resolved, selection, onSelect, theme }: {
   }, [assembly, radius]);
   const selectedNode = selection?.type === "node" ? selection.id : selection?.type === "port" ? selection.node : null;
   return (
-    <Canvas camera={{ position: [extent * 1.2, extent * 0.9, extent * 1.4], fov: 45, near: 5, far: extent * 16 }} gl={{ antialias: true, logarithmicDepthBuffer: true }} onPointerMissed={() => onSelect(null)}>
+    <Canvas camera={{ position: [extent * 1.2, extent * 0.9, extent * 1.4], fov: 45, near: 2, far: 100000 }} gl={{ antialias: true, logarithmicDepthBuffer: true }} onPointerMissed={() => onSelect(null)}>
+      <CameraRange extent={extent} />
       <color attach="background" args={[T.bg]} />
-      <fog attach="fog" args={[T.fog, extent * 4, extent * 12]} />
       <ambientLight intensity={theme === "light" ? 0.9 : 0.6} />
       <hemisphereLight args={[theme === "light" ? "#ffffff" : "#8899bb", theme === "light" ? "#c9d2de" : "#222831", 0.5]} />
       <directionalLight position={[extent, extent * 2, extent]} intensity={1.2} />
@@ -179,8 +191,8 @@ export function Scene({ assembly, resolved, selection, onSelect, theme }: {
           );
         })}
       </group>
-      <Grid args={[extent * 6, extent * 6]} cellSize={100} sectionSize={500} cellThickness={0.8} sectionThickness={1.3} cellColor={T.cell} sectionColor={T.section} fadeDistance={extent * 5} fadeStrength={1.6} infiniteGrid followCamera={false} position={[0, groundZ, 0]} />
-      <OrbitControls makeDefault target={[extent * 0.3, extent * 0.3, 0]} />
+      <Grid args={[extent * 6, extent * 6]} cellSize={100} sectionSize={500} cellThickness={0.8} sectionThickness={1.3} cellColor={T.cell} sectionColor={T.section} fadeDistance={Math.max(6000, extent * 8)} fadeStrength={1.2} infiniteGrid followCamera={false} position={[0, groundZ, 0]} />
+      <OrbitControls makeDefault target={[extent * 0.3, extent * 0.3, 0]} minDistance={50} maxDistance={60000} />
       <GizmoHelper alignment="bottom-center" margin={[80, 70]}>
         <GizmoViewport labels={["X", "Z", "-Y"]} axisColors={["#e05a5a", "#5ad07a", "#5a8ae0"]} />
       </GizmoHelper>
