@@ -1,0 +1,493 @@
+{
+  "version": 1,
+  "name": "AI 示例：双层工作台 1200×600×750",
+  "pipe": "tis17-18-pvc13.5",
+  "fitting": {
+    "style": "round",
+    "clearance": 0.3,
+    "wall": 3.2,
+    "chamfer": 1,
+    "passage": true,
+    "screwHole": false,
+    "screwHoleDiameter": 2.5
+  },
+  "nodes": [
+    {
+      "id": "f1",
+      "fitting": "cap",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        270,
+        0
+      ]
+    },
+    {
+      "id": "f2",
+      "fitting": "cap",
+      "position": [
+        1200,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        270,
+        0
+      ]
+    },
+    {
+      "id": "f3",
+      "fitting": "cap",
+      "position": [
+        1200,
+        600,
+        0
+      ],
+      "rotation": [
+        0,
+        270,
+        0
+      ]
+    },
+    {
+      "id": "f4",
+      "fitting": "cap",
+      "position": [
+        0,
+        600,
+        0
+      ],
+      "rotation": [
+        0,
+        270,
+        0
+      ]
+    },
+    {
+      "id": "s1",
+      "fitting": "corner4",
+      "position": [
+        0,
+        0,
+        200
+      ],
+      "rotation": [
+        0,
+        90,
+        0
+      ]
+    },
+    {
+      "id": "s2",
+      "fitting": "corner4",
+      "position": [
+        1200,
+        0,
+        200
+      ],
+      "rotation": [
+        0,
+        90,
+        90
+      ]
+    },
+    {
+      "id": "s3",
+      "fitting": "corner4",
+      "position": [
+        1200,
+        600,
+        200
+      ],
+      "rotation": [
+        0,
+        90,
+        180
+      ]
+    },
+    {
+      "id": "s4",
+      "fitting": "corner4",
+      "position": [
+        0,
+        600,
+        200
+      ],
+      "rotation": [
+        0,
+        90,
+        270
+      ]
+    },
+    {
+      "id": "s5",
+      "fitting": "tee",
+      "position": [
+        600,
+        0,
+        200
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "s6",
+      "fitting": "tee",
+      "position": [
+        600,
+        600,
+        200
+      ],
+      "rotation": [
+        0,
+        0,
+        180
+      ]
+    },
+    {
+      "id": "t1",
+      "fitting": "corner3",
+      "position": [
+        0,
+        0,
+        750
+      ],
+      "rotation": [
+        0,
+        90,
+        0
+      ]
+    },
+    {
+      "id": "t2",
+      "fitting": "corner3",
+      "position": [
+        1200,
+        0,
+        750
+      ],
+      "rotation": [
+        0,
+        90,
+        90
+      ]
+    },
+    {
+      "id": "t3",
+      "fitting": "corner3",
+      "position": [
+        1200,
+        600,
+        750
+      ],
+      "rotation": [
+        0,
+        90,
+        180
+      ]
+    },
+    {
+      "id": "t4",
+      "fitting": "corner3",
+      "position": [
+        0,
+        600,
+        750
+      ],
+      "rotation": [
+        0,
+        90,
+        270
+      ]
+    },
+    {
+      "id": "t5",
+      "fitting": "tee",
+      "position": [
+        600,
+        0,
+        750
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "t6",
+      "fitting": "tee",
+      "position": [
+        600,
+        600,
+        750
+      ],
+      "rotation": [
+        0,
+        0,
+        180
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "id": "s1",
+      "from": {
+        "node": "f1",
+        "port": 0
+      },
+      "to": {
+        "node": "s1",
+        "port": 0
+      }
+    },
+    {
+      "id": "s2",
+      "from": {
+        "node": "f2",
+        "port": 0
+      },
+      "to": {
+        "node": "s2",
+        "port": 0
+      }
+    },
+    {
+      "id": "s3",
+      "from": {
+        "node": "f3",
+        "port": 0
+      },
+      "to": {
+        "node": "s3",
+        "port": 0
+      }
+    },
+    {
+      "id": "s4",
+      "from": {
+        "node": "f4",
+        "port": 0
+      },
+      "to": {
+        "node": "s4",
+        "port": 0
+      }
+    },
+    {
+      "id": "s5",
+      "from": {
+        "node": "s1",
+        "port": 1
+      },
+      "to": {
+        "node": "t1",
+        "port": 0
+      }
+    },
+    {
+      "id": "s6",
+      "from": {
+        "node": "s2",
+        "port": 1
+      },
+      "to": {
+        "node": "t2",
+        "port": 0
+      }
+    },
+    {
+      "id": "s7",
+      "from": {
+        "node": "s3",
+        "port": 1
+      },
+      "to": {
+        "node": "t3",
+        "port": 0
+      }
+    },
+    {
+      "id": "s8",
+      "from": {
+        "node": "s4",
+        "port": 1
+      },
+      "to": {
+        "node": "t4",
+        "port": 0
+      }
+    },
+    {
+      "id": "s9",
+      "from": {
+        "node": "s1",
+        "port": 3
+      },
+      "to": {
+        "node": "s5",
+        "port": 1
+      }
+    },
+    {
+      "id": "s10",
+      "from": {
+        "node": "s5",
+        "port": 0
+      },
+      "to": {
+        "node": "s2",
+        "port": 2
+      }
+    },
+    {
+      "id": "s11",
+      "from": {
+        "node": "s4",
+        "port": 2
+      },
+      "to": {
+        "node": "s6",
+        "port": 0
+      }
+    },
+    {
+      "id": "s12",
+      "from": {
+        "node": "s6",
+        "port": 1
+      },
+      "to": {
+        "node": "s3",
+        "port": 3
+      }
+    },
+    {
+      "id": "s13",
+      "from": {
+        "node": "s1",
+        "port": 2
+      },
+      "to": {
+        "node": "s4",
+        "port": 3
+      }
+    },
+    {
+      "id": "s14",
+      "from": {
+        "node": "s2",
+        "port": 3
+      },
+      "to": {
+        "node": "s3",
+        "port": 2
+      }
+    },
+    {
+      "id": "s15",
+      "from": {
+        "node": "s5",
+        "port": 2
+      },
+      "to": {
+        "node": "s6",
+        "port": 2
+      }
+    },
+    {
+      "id": "s16",
+      "from": {
+        "node": "t1",
+        "port": 2
+      },
+      "to": {
+        "node": "t5",
+        "port": 1
+      }
+    },
+    {
+      "id": "s17",
+      "from": {
+        "node": "t5",
+        "port": 0
+      },
+      "to": {
+        "node": "t2",
+        "port": 1
+      }
+    },
+    {
+      "id": "s18",
+      "from": {
+        "node": "t4",
+        "port": 1
+      },
+      "to": {
+        "node": "t6",
+        "port": 0
+      }
+    },
+    {
+      "id": "s19",
+      "from": {
+        "node": "t6",
+        "port": 1
+      },
+      "to": {
+        "node": "t3",
+        "port": 2
+      }
+    },
+    {
+      "id": "s20",
+      "from": {
+        "node": "t1",
+        "port": 1
+      },
+      "to": {
+        "node": "t4",
+        "port": 2
+      }
+    },
+    {
+      "id": "s21",
+      "from": {
+        "node": "t2",
+        "port": 2
+      },
+      "to": {
+        "node": "t3",
+        "port": 1
+      }
+    },
+    {
+      "id": "s22",
+      "from": {
+        "node": "t5",
+        "port": 2
+      },
+      "to": {
+        "node": "t6",
+        "port": 2
+      }
+    }
+  ],
+  "notes": [
+    "四条腿位于 1200×600 的四角，台面框架设于 z=750，置物架框架设于 z=200 并兼作腿间横撑；两层框架都在长边中点（x=600）各加一根横梁，以减小跨度。",
+    "尺寸按管中心线计算：长 1200 mm、宽 600 mm；台面框架中心高 750 mm，置物架框架中心离地 200 mm。",
+    "置物架框架同时起到腿间横撑的作用。若台面晃动明显，可在 z≈480 处再加一圈横撑。",
+    "台面和置物架上需另铺板材，例如 12–18 mm 多层板，并用扎带或螺丝固定在管框上。铺好台面后，实际桌面高度约为 750 + 11 + 板厚 mm。",
+    "1/2\" 管（外径 22 mm）偏细，适合轻型工作台，建议承重控制在 30 kg 以内。如需更结实，可改用 3/4\" 或 1\" 管。",
+    "接头选用：腿底为堵头（作脚垫），置物架四角为 corner4，台面四角为 corner3，两层的中梁两端为三通。",
+    "接头插入时可涂少量 PVC 胶固定。如需拆装，可不涂胶，改为打孔后穿销钉固定。"
+  ]
+}
