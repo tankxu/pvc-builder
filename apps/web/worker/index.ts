@@ -4,6 +4,7 @@ import { HttpError, json, now, readJson } from "./util.js";
 import { clearCookie, currentUser, logout, requestCode, requireUser, sessionCookie, verifyCode } from "./auth.js";
 import { assertPlanEnabled, planWithClaudeStream, summarize, type PlanEvent } from "./plan.js";
 import { ChatRequestSchema, chatStream, type ChatEvent } from "./chat.js";
+import { assertBudget, costUsd, getBilling, isAdmin } from "./billing.js";
 
 const pipes = new PipeLibrary();
 const MAX_ASSEMBLY_BYTES = 512 * 1024;
@@ -30,7 +31,34 @@ route("POST", "/api/auth/logout", async (req, env) => {
   await logout(env, req);
   return json({ ok: true }, { headers: { "set-cookie": clearCookie(env.APP_ORIGIN) } });
 });
-route("GET", "/api/me", async (req, env) => json({ user: await currentUser(env, req), aiEnabled: Boolean(env.ANTHROPIC_API_KEY) }));
+route("GET", "/api/me", async (req, env) => {
+  const user = await currentUser(env, req);
+  return json({ user, aiEnabled: Boolean(env.ANTHROPIC_API_KEY), billing: user ? await getBilling(env, user) : null });
+});
+route("GET", "/api/billing", async (req, env) => json({ billing: await getBilling(env, await requireUser(env, req)) }));
+/** 站长：给用户加额度 / 改套餐 */
+route("POST", "/api/admin/credit", async (req, env) => {
+  const me = await requireUser(env, req);
+  if (!isAdmin(env, me.email)) throw new HttpError(403, "需要站长权限");
+  const body = await readJson(req);
+  const email = String(body.email ?? "").trim().toLowerCase();
+  const credit = Number(body.creditUsd ?? 0);
+  const plan = body.plan === "pro" || body.plan === "free" ? body.plan : null;
+  if (!email) throw new HttpError(400, "缺少 email");
+  const r = await env.DB.prepare("UPDATE users SET credit_usd = credit_usd + ?, plan = COALESCE(?, plan) WHERE email = ?").bind(credit, plan, email).run();
+  if (!r.meta.changes) throw new HttpError(404, "没有这个用户（需先登录过一次）");
+  const target = await env.DB.prepare("SELECT id, email FROM users WHERE email = ?").bind(email).first<{ id: string; email: string }>();
+  return json({ ok: true, billing: await getBilling(env, target!) });
+});
+/** 站长：用量总览 */
+route("GET", "/api/admin/usage", async (req, env) => {
+  const me = await requireUser(env, req);
+  if (!isAdmin(env, me.email)) throw new HttpError(403, "需要站长权限");
+  const rows = await env.DB.prepare(
+    "SELECT u.email, u.plan, u.credit_usd, COUNT(l.id) AS calls, COALESCE(SUM(l.cost_usd),0) AS spent_usd, COALESCE(SUM(l.input_tokens),0) AS input_tokens, COALESCE(SUM(l.output_tokens),0) AS output_tokens, MAX(l.created_at) AS last_at FROM users u LEFT JOIN plan_log l ON l.user_id = u.id GROUP BY u.id ORDER BY spent_usd DESC",
+  ).all();
+  return json({ users: rows.results });
+});
 
 route("GET", "/api/projects", async (req, env) => {
   const user = await requireUser(env, req);
@@ -137,6 +165,7 @@ route("POST", "/api/plan", async (req, env, _p, ctx) => {
 route("POST", "/api/chat", async (req, env, _p, ctx) => {
   const user = await requireUser(env, req);
   if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, "AI 未启用：管理员还没有配置 ANTHROPIC_API_KEY");
+  await assertBudget(env, user);
   const len = Number(req.headers.get("content-length") ?? 0);
   if (len > 30 * 1024 * 1024) throw new HttpError(413, "附件太大（总计 ≤ 30 MB）");
   const parsed = ChatRequestSchema.safeParse(await readJson(req));
@@ -158,10 +187,12 @@ route("POST", "/api/chat", async (req, env, _p, ctx) => {
     const heartbeat = setInterval(() => { void writer.write(enc.encode(": ping\n\n")).catch(() => { closed = true; }); }, 15000);
     try {
       const r = await chatStream(env, body, send);
-      await send({ type: "done", text: r.text, usage: r.usage, toolRounds: r.plans });
-      await env.DB.prepare("INSERT INTO plan_log (id, user_id, prompt, ok, detail, input_tokens, output_tokens, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?)")
-        .bind(crypto.randomUUID(), user.id, promptText, JSON.stringify({ chat: true, plans: r.plans, messages: body.messages.length }), r.usage.input, r.usage.output, t)
+      const cost = costUsd(r.model, r.usage.input, r.usage.output, r.usage.cacheRead);
+      await env.DB.prepare("INSERT INTO plan_log (id, user_id, prompt, ok, detail, input_tokens, output_tokens, cache_read_tokens, model, cost_usd, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(crypto.randomUUID(), user.id, promptText, JSON.stringify({ chat: true, plans: r.plans, messages: body.messages.length }), r.usage.input, r.usage.output, r.usage.cacheRead, r.model, cost, t)
         .run();
+      const billing = await getBilling(env, user);
+      await send({ type: "done", text: r.text, usage: r.usage, toolRounds: r.plans, costUsd: cost, remainingUsd: billing.remainingUsd });
     } catch (e) {
       const message = e instanceof HttpError ? e.message : (e as Error).message ?? "AI 出错了";
       console.error("chat failed", e);

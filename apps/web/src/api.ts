@@ -1,6 +1,7 @@
 import type { Assembly } from "@pvc/core";
 
 export interface User { id: string; email: string }
+export interface Billing { plan: "free" | "pro" | "admin"; spentUsd: number; budgetUsd: number | null; remainingUsd: number | null }
 export interface ProjectMeta { id: string; name: string; created_at: number; updated_at: number }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -16,7 +17,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const api = {
-  me: () => call<{ user: User | null; aiEnabled: boolean }>("GET", "/api/me"),
+  me: () => call<{ user: User | null; aiEnabled: boolean; billing: Billing | null }>("GET", "/api/me"),
+  billing: () => call<{ billing: Billing }>("GET", "/api/billing"),
   requestCode: (email: string) => call<{ ok: true; sent: boolean; devCode?: string }>("POST", "/api/auth/request", { email }),
   verifyCode: (email: string, code: string) => call<{ ok: true; user: User }>("POST", "/api/auth/verify", { email, code }),
   logout: () => call<{ ok: true }>("POST", "/api/auth/logout"),
@@ -86,7 +88,7 @@ export type ChatEvent =
   | { type: "progress"; nodes: number; segments: number }
   | { type: "issues"; issues: string[] }
   | { type: "plan"; assembly: Assembly; summary: { nodes: number; segments: number; totalCutLength: number; sticks: number }; problems: string[] }
-  | { type: "done"; text: string; usage: { input: number; output: number }; toolRounds: number }
+  | { type: "done"; text: string; usage: { input: number; output: number }; toolRounds: number; costUsd: number; remainingUsd: number | null }
   | { type: "error"; message: string };
 
 export async function chatStream(

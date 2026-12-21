@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { buildBom, resolveAssembly, type Assembly } from "@pvc/core";
-import { api, type ProjectMeta, type User } from "./api.ts";
+import { api, type Billing, type ProjectMeta, type User } from "./api.ts";
 import { pipes, starterAssembly } from "./model.ts";
 import { useTheme } from "./theme.ts";
 import { Scene } from "./components/Scene.tsx";
@@ -39,6 +39,7 @@ export default function App() {
   const [selection, setSelectionRaw] = useState<Selection>(null);
   const [user, setUser] = useState<User | null>(null);
   const [aiEnabled, setAiEnabled] = useState(false);
+  const [billing, setBilling] = useState<Billing | null>(null);
   const [projects, setProjects] = useState<ProjectMeta[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [showLogin, setShowLogin] = useState(false);
@@ -46,7 +47,7 @@ export default function App() {
     const q = new URLSearchParams(location.search).get("panel");
     return q && ["add", "templates", "ai", "settings", "projects"].includes(q) ? (q as Dock) : null;
   });
-  const [rightTab, setRightTab] = useState<"edit" | "bom">(() => (new URLSearchParams(location.search).get("tab") === "bom" ? "bom" : "edit"));
+  const [rightTab, setRightTab] = useState<"edit" | "bom">(() => (new URLSearchParams(location.search).get("tab") === "edit" ? "edit" : "bom"));
   const [rightOpen, setRightOpen] = useState(true);
 
   const setAssembly = useCallback((a: Assembly) => {
@@ -70,7 +71,7 @@ export default function App() {
     try { setProjects((await api.listProjects()).projects); } catch { setProjects([]); }
   }, []);
   useEffect(() => {
-    api.me().then((r) => { setUser(r.user); setAiEnabled(r.aiEnabled); if (r.user) void refreshProjects(); }).catch(() => undefined);
+    api.me().then((r) => { setUser(r.user); setAiEnabled(r.aiEnabled); setBilling(r.billing); if (r.user) void refreshProjects(); }).catch(() => undefined);
   }, [refreshProjects]);
 
   useEffect(() => {
@@ -107,7 +108,7 @@ export default function App() {
   };
   const logout = async () => {
     await api.logout();
-    setUser(null); setProjects([]); setProjectId(null);
+    setUser(null); setProjects([]); setProjectId(null); setBilling(null);
     toast("已退出登录");
   };
 
@@ -177,7 +178,7 @@ export default function App() {
             onRequireLogin={() => setShowLogin(true)}
           />
         )}
-        {dock === "ai" && <AiPanel {...panelProps} user={user} aiEnabled={aiEnabled} projectId={projectId} onRequireLogin={() => setShowLogin(true)} />}
+        {dock === "ai" && <AiPanel {...panelProps} user={user} aiEnabled={aiEnabled} billing={billing} onBilling={setBilling} projectId={projectId} onRequireLogin={() => setShowLogin(true)} />}
       </div>
 
       {/* 右侧：编辑 / 物料清单 */}
@@ -198,7 +199,7 @@ export default function App() {
       {showLogin && (
         <LoginDialog
           onClose={() => setShowLogin(false)}
-          onLogin={(u) => { setUser(u); setShowLogin(false); void refreshProjects(); void api.me().then((r) => setAiEnabled(r.aiEnabled)); toast(`欢迎，${u.email}`, "success"); }}
+          onLogin={(u) => { setUser(u); setShowLogin(false); void refreshProjects(); void api.me().then((r) => { setAiEnabled(r.aiEnabled); setBilling(r.billing); }); toast(`欢迎，${u.email}`, "success"); }}
         />
       )}
     </div>

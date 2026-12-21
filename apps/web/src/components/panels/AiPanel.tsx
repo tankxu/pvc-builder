@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import type { Assembly } from "@pvc/core";
-import { chatStream, type ChatContent, type ChatEvent, type ChatMessage, type User } from "../../api.ts";
+import { chatStream, type Billing, type ChatContent, type ChatEvent, type ChatMessage, type User } from "../../api.ts";
 import { MAX_ATTACHMENTS, prepareAttachment, type PendingAttachment } from "../../attachments.ts";
 import type { Selection } from "../../App.tsx";
 import { Panel, toast } from "../ui.tsx";
@@ -21,6 +21,7 @@ interface UiMessage extends ChatMessage {
   steps?: Step[];
   usage?: number;
   elapsedMs?: number;
+  costUsd?: number;
 }
 
 const EXAMPLES = [
@@ -61,10 +62,11 @@ function demoMessages(): UiMessage[] {
   ];
 }
 
-export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, projectId, onRequireLogin, onClose }: {
+export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, billing, onBilling, projectId, onRequireLogin, onClose }: {
   assembly: Assembly; onChange: (a: Assembly) => void; onSelect: (s: Selection) => void;
-  user: User | null; aiEnabled: boolean; projectId: string | null; onRequireLogin: () => void; onClose: () => void;
+  user: User | null; aiEnabled: boolean; billing: Billing | null; onBilling: (b: Billing | null) => void; projectId: string | null; onRequireLogin: () => void; onClose: () => void;
 }) {
+  const exhausted = Boolean(billing && billing.remainingUsd !== null && billing.remainingUsd <= 0.0005);
   const [messages, setMessages] = useState<UiMessage[]>(() => {
     if (new URLSearchParams(location.search).get("demo") === "chat") return demoMessages();
     try { return JSON.parse(localStorage.getItem(storageKey(projectId)) ?? "[]") as UiMessage[]; } catch { return []; }
@@ -149,8 +151,9 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, project
       setMessages((m) => [...m, {
         id: crypto.randomUUID(), role: "assistant",
         content: [{ type: "text", text: done.text.trim() || (livePlanRef.current ? "方案已应用到画布。" : "（没有文字回复）") }],
-        plan: livePlanRef.current ?? undefined, steps: stepsRef.current, usage: done.usage.input + done.usage.output, elapsedMs: Date.now() - startRef.current,
+        plan: livePlanRef.current ?? undefined, steps: stepsRef.current, usage: done.usage.input + done.usage.output, elapsedMs: Date.now() - startRef.current, costUsd: done.costUsd,
       }]);
+      if (billing) onBilling({ ...billing, spentUsd: billing.spentUsd + done.costUsd, remainingUsd: done.remainingUsd });
     } catch (e) {
       finishRunning(); commitSteps();
       const text = ac.signal.aborted ? (liveText ? `${liveText}\n\n_（已中断）_` : "_（已中断）_") : `出错了：${(e as Error).message}`;
@@ -161,17 +164,20 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, project
     }
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } };
-  const canSend = aiEnabled && (draft.trim().length > 0 || pending.length > 0);
+  const canSend = aiEnabled && !exhausted && (draft.trim().length > 0 || pending.length > 0);
 
   return (
     <Panel
-      title={<>AI 自动搭 {!aiEnabled && <span className="badge">未启用</span>}</>}
+      title={<>AI 自动搭 {!aiEnabled && <span className="badge">未启用</span>}{billing && billing.remainingUsd !== null && <span className={`badge ${exhausted ? "bad" : ""}`} title={`免费额度 $${billing.budgetUsd?.toFixed(2)}，已用 $${billing.spentUsd.toFixed(2)}`}>余额 ${billing.remainingUsd.toFixed(2)}</span>}{billing && billing.remainingUsd === null && <span className="badge" title={`已用 $${billing.spentUsd.toFixed(2)}`}>{billing.plan === "admin" ? "站长" : "Pro"}</span>}</>}
       onClose={onClose}
       className="chat-panel"
       actions={messages.length > 0 && !busy ? <button type="button" className="btn ghost sm" onClick={() => { setMessages([]); toast("已开始新对话"); }}><IPlus /> 新对话</button> : null}
     >
       <div className="chat">
         <div className="chat-log" ref={logRef}>
+          {exhausted && (
+            <div className="callout warn">免费额度 ${billing?.budgetUsd?.toFixed(2)} 已用完（已用 ${billing?.spentUsd.toFixed(2)}）。需要更多额度请联系站长。</div>
+          )}
           {messages.length === 0 && !busy && (
             <div className="empty tall">
               <ISparkles />
@@ -194,7 +200,7 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, project
                 <div className="bubble">{m.content.map((c) => (c.type === "image" ? `🖼 ${c.name ?? "图片"}` : "附件")).join("、")}</div>
               )}
               {m.plan && <PlanCard plan={m.plan} />}
-              {m.usage && <span className="meta">{m.usage.toLocaleString()} tokens{m.elapsedMs ? ` · ${(m.elapsedMs / 1000).toFixed(0)} s` : ""}</span>}
+              {m.usage && <span className="meta">{m.usage.toLocaleString()} tokens{m.elapsedMs ? ` · ${(m.elapsedMs / 1000).toFixed(0)} s` : ""}{m.costUsd ? ` · $${m.costUsd.toFixed(3)}` : ""}</span>}
             </div>
           ))}
           {busy && (

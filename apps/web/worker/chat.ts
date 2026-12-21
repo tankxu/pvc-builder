@@ -184,7 +184,7 @@ export type ChatEvent =
   | { type: "progress"; nodes: number; segments: number }
   | { type: "issues"; issues: string[] }
   | { type: "plan"; assembly: Assembly; summary: { nodes: number; segments: number; totalCutLength: number; sticks: number }; problems: string[] }
-  | { type: "done"; text: string; usage: { input: number; output: number }; toolRounds: number }
+  | { type: "done"; text: string; usage: { input: number; output: number }; toolRounds: number; costUsd: number; remainingUsd: number | null }
   | { type: "error"; message: string };
 
 type PartsResult = { ok: true; assembly: Assembly; added: Part[] } | { ok: false; error: string };
@@ -209,7 +209,7 @@ function handleParts(input: unknown, current: Assembly | null): PartsResult {
   return { ok: true, assembly: { ...base, parts: [...existing, ...added] } as Assembly, added };
 }
 
-export async function chatStream(env: Env, req: ChatRequest, emit: (e: ChatEvent) => Promise<void> | void): Promise<{ text: string; usage: { input: number; output: number }; plans: number }> {
+export async function chatStream(env: Env, req: ChatRequest, emit: (e: ChatEvent) => Promise<void> | void): Promise<{ text: string; usage: { input: number; output: number; cacheRead: number }; plans: number; model: string }> {
   if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, "AI 未启用：管理员还没有配置 ANTHROPIC_API_KEY");
   if (!pipes.has(req.pipe)) throw new HttpError(400, `未知管材 ${req.pipe}`);
   if (req.messages[req.messages.length - 1].role !== "user") throw new HttpError(400, "最后一条必须是用户消息");
@@ -219,7 +219,7 @@ export async function chatStream(env: Env, req: ChatRequest, emit: (e: ChatEvent
   }
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, ...(env.ANTHROPIC_BASE_URL ? { baseURL: env.ANTHROPIC_BASE_URL } : {}) });
   const convo: Anthropic.MessageParam[] = req.messages.map((m) => ({ role: m.role, content: m.content.map(toAnthropicContent) }));
-  const usage = { input: 0, output: 0 };
+  const usage = { input: 0, output: 0, cacheRead: 0 };
   let fullText = "";
   let plans = 0;
 
@@ -249,6 +249,7 @@ export async function chatStream(env: Env, req: ChatRequest, emit: (e: ChatEvent
     const final = await stream.finalMessage();
     usage.input += final.usage.input_tokens;
     usage.output += final.usage.output_tokens;
+    usage.cacheRead += final.usage.cache_read_input_tokens ?? 0;
     if (final.stop_reason === "refusal") throw new HttpError(422, "模型拒绝了这个请求");
     if (final.stop_reason === "max_tokens") throw new HttpError(502, "回复超出长度上限，请把需求拆小一点");
     convo.push({ role: "assistant", content: final.content });
@@ -304,5 +305,5 @@ export async function chatStream(env: Env, req: ChatRequest, emit: (e: ChatEvent
     convo.push({ role: "user", content: results });
     await emit({ type: "status", message: "Claude 正在确认…" });
   }
-  return { text: fullText, usage, plans };
+  return { text: fullText, usage, plans, model: env.CLAUDE_MODEL || "claude-opus-5-5" };
 }

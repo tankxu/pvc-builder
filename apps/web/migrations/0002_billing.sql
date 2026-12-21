@@ -1,0 +1,6 @@
+ALTER TABLE users ADD COLUMN plan TEXT NOT NULL DEFAULT 'free';
+ALTER TABLE users ADD COLUMN credit_usd REAL NOT NULL DEFAULT 0;
+ALTER TABLE plan_log ADD COLUMN model TEXT;
+ALTER TABLE plan_log ADD COLUMN cache_read_tokens INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE plan_log ADD COLUMN cost_usd REAL NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_plan_log_user ON plan_log(user_id, created_at);
