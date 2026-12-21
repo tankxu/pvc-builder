@@ -371,3 +371,8 @@ select { appearance: none; -webkit-appearance: none; background-image: linear-gr
 .plan-check { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; display: inline-grid; place-items: center; flex: none; }
 .plan-check svg { width: 11px; height: 11px; stroke-width: 2.6; }
 .badge.bad { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+
+/* 长对话时 flex 列表不得压缩消息项（否则气泡会被挤到 0 高并与下一条重叠） */
+.chat-log > .msg { flex: 0 0 auto; min-height: 0; }
+.msg .bubble { flex: 0 0 auto; }
+.msg.user .bubble { display: block; min-height: 20px; position: relative; }
