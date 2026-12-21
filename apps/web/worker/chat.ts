@@ -86,7 +86,8 @@ const PLAN_TOOL: Anthropic.Tool = {
   },
 };
 
-const VEC3 = { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 } as const;
+// 严格模式不支持 minItems/maxItems（只能 0 或 1），长度由服务端 zod 校验
+const VEC3 = { type: "array", items: { type: "number" }, description: "三个数 [x, y, z]" } as const;
 const PARTS_TOOL: Anthropic.Tool = {
   name: "propose_parts",
   description:
