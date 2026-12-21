@@ -1,6 +1,6 @@
 # PVC 管 Builder —— 技术方案（M0，待 Tank 确认）
 
-日期：2026-12-21　状态：**草案，等拍板**（§2 管材问题已确认：泰标 TIS 17，见 2.1）
+日期：2026-12-21　状态：**M1 原型已完成**。§4.2 的 CAD 选型按 Tank 意见从 OpenSCAD 改为 manifold-3d（见 4.2a）；其余按默认（PETG、摩擦插接 + 可选螺丝孔）执行。
 
 ## 1. 目标回顾
 
@@ -83,7 +83,11 @@ pvc-builder/
 └── docs/
 ```
 
-### 4.2 参数化 CAD：**OpenSCAD（开发快照版，Manifold 内核）**
+### 4.2a 【已改】参数化 CAD：**manifold-3d（wasm，TypeScript 直接建几何）**
+Tank 指出：web 产品不该依赖本地 brew 装 OpenSCAD。改为直接用 Manifold 的官方 wasm 包：零系统安装，Node（CLI/测试）和浏览器（以后的 web builder）跑同一份几何代码，STL 在内存生成。接头是「中心体 + N 个承口」的 CSG，用球/圆柱/立方体/hull 构造，圆滑外形靠球体并集和倒角，不需要 OCCT 级 fillet。已在 M1 验证：9 种接头 × 3 种风格全部生成，单个 70–250 ms。
+下面 4.2 原文保留作记录。
+
+### 4.2 （原方案，已弃）参数化 CAD：OpenSCAD（开发快照版，Manifold 内核）
 
 比较过三条路：
 
@@ -126,7 +130,7 @@ interface Planner { plan(req: PlanRequest): Promise<Plan>; }
 | 阶段 | 产出 | 预估 |
 |---|---|---|
 | M0 方案 | 本文档 | 完成 |
-| **M1 原型** | 管材库 + 90° 弯头 / 三通 的 STL 导出（按管材重算）+ CLI 摆两根管一个接头出 BOM + 单元测试 + 公差试打环 | 1–2 天 |
+| **M1 原型** | ✅ 2026-12-21 完成：管材库（TIS 17 + ASTM，47 条）、9 种接头 × 3 风格 STL、装配解算 + BOM + 装箱、规则规划器（立方框架）、CLI、18 个测试。公差试打环移到 M3 | 完成 |
 | M2 Web builder | 3D 摆放、端口吸附、BOM 面板、导出 JSON/STL 包 | 3–5 天 |
 | M3 接头全家桶 | 三向角、四通、任意角弯头、堵头、法兰；三种风格；实物试打校正间隙 | 2–3 天 |
 | M4 AI | 规则生成器 + Claude 适配器 + 校验回灌 | 2–3 天 |
@@ -136,7 +140,7 @@ interface Planner { plan(req: PlanRequest): Promise<Plan>; }
 
 | 工具 | 怎么装 | 用途 | 风险 |
 |---|---|---|---|
-| OpenSCAD 开发快照 | `brew install --cask openscad@snapshot`（2026.12.21 版，与旧 `openscad` 2021 cask 互斥） | 接头 STL 渲染（CLI：`/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD`） | 官方签名的 .dmg，Homebrew cask 只是下载解压；不执行第三方 build 脚本 |
+| ~~OpenSCAD 开发快照~~ | 不装了，改用 manifold-3d（npm 包） | — | — |
 | Node 依赖（typescript、vitest、zod、three、react、vite 等） | `pnpm install --ignore-scripts`（只下载）→ `safe-build -- pnpm rebuild`（断网跑 lifecycle 脚本）；`~/.npmrc` 的 7 天冷却期已生效 | monorepo | 常规 |
 | poppler | 已装（`brew install poppler`，今天为了读 TIS 标准 PDF） | 只是读 PDF，与项目无关 | 无 |
 
@@ -147,5 +151,5 @@ interface Planner { plan(req: PlanRequest): Promise<Plan>; }
 1. ~~管子是哪种~~ 已确认：泰标 TIS 17，ท่อน้ำไทย 1/2" ชั้น 13.5（见 §2.1）。
 2. **打印机/耗材**：BambuStudio 已装，是 Bambu 机器？接头默认按 PETG 还是 PLA（影响默认间隙和壁厚）？
 3. **连接方式**：纯过盈/摩擦插接 + 可选自攻螺丝孔（我的默认），还是打算打胶？
-4. 同意装 `openscad@snapshot` 吗？
+4. ~~同意装 `openscad@snapshot` 吗？~~ 不装，改 manifold-3d。
 5. 前端走 React + react-three-fiber 可以吗（还是想要无框架的纯 Three.js）？

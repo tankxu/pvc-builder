@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "最简示例：一个 90° 弯头 + 两根管",
+  "pipe": "tis17-18-pvc13.5",
+  "fitting": { "style": "round", "clearance": 0.3 },
+  "nodes": [
+    { "id": "e1", "fitting": "elbow90", "position": [0, 0, 0], "rotation": [0, 0, 0] }
+  ],
+  "segments": [
+    { "id": "p1", "from": { "node": "e1", "port": 0 }, "to": { "free": [300, 0, 0] } },
+    { "id": "p2", "from": { "node": "e1", "port": 1 }, "to": { "free": [0, 200, 0] } }
+  ],
+  "notes": ["弯头端口 0 朝 +X，端口 1 朝 +Y；自由端到弯头中心分别 300 / 200 mm"]
+}
