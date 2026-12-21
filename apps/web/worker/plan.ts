@@ -97,7 +97,7 @@ export async function planWithClaudeStream(
     await emit({ type: "status", round, stage: "start", message: round === 1 ? "Claude 开始设计…" : `第 ${round} 轮：根据校验结果修正…` });
     const stream = client.messages.stream({
       model: env.CLAUDE_MODEL || "claude-opus-5-5",
-      max_tokens: 16000,
+      max_tokens: 64000,
       system: systemPrompt(pipeId),
       messages,
       thinking: { type: "adaptive", display: "summarized" },

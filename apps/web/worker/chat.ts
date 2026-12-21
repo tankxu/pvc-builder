@@ -223,10 +223,12 @@ export async function chatStream(env: Env, req: ChatRequest, emit: (e: ChatEvent
   let fullText = "";
   let plans = 0;
 
-  for (let round = 0; round <= 4; round++) {
+  let truncatedRetries = 0;
+  for (let round = 0; round <= 5; round++) {
     const stream = client.messages.stream({
       model: env.CLAUDE_MODEL || "claude-opus-5-5",
-      max_tokens: 16000,
+      // 思考 token 也计入 max_tokens；流式请求给足空间
+      max_tokens: 64000,
       system: [
         { type: "text", text: stableSystem(req.pipe), cache_control: { type: "ephemeral" } },
         { type: "text", text: assemblyContext(current) },
@@ -251,7 +253,16 @@ export async function chatStream(env: Env, req: ChatRequest, emit: (e: ChatEvent
     usage.output += final.usage.output_tokens;
     usage.cacheRead += final.usage.cache_read_input_tokens ?? 0;
     if (final.stop_reason === "refusal") throw new HttpError(422, "模型拒绝了这个请求");
-    if (final.stop_reason === "max_tokens") throw new HttpError(502, "回复超出长度上限，请把需求拆小一点");
+    if (final.stop_reason === "max_tokens") {
+      // 截断的回复（尤其是工具 JSON）不可用：不进历史，带提示重试一次
+      if (truncatedRetries++ >= 1) throw new HttpError(502, "回复两次超出长度上限。请把需求拆小：先只要结构，零件和细节分开再提。");
+      await emit({ type: "status", message: "回复太长被截断，让 Claude 精简后重试…" });
+      convo.push({
+        role: "user",
+        content: "（系统提示：你上一条回复因超出长度上限被截断，用户没有收到。请精简：先只用 propose_plan 提交结构方案，零件之后再单独用 propose_parts 提交；节点 id 用短名；文字说明控制在 200 字内。）",
+      });
+      continue;
+    }
     convo.push({ role: "assistant", content: final.content });
 
     const toolUses = final.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");

@@ -28,9 +28,17 @@ export function isAdmin(env: Env, email: string): boolean {
 }
 
 export async function getBilling(env: Env, user: User): Promise<Billing> {
-  const row = await env.DB.prepare("SELECT plan, credit_usd FROM users WHERE id = ?").bind(user.id).first<{ plan: string; credit_usd: number }>();
-  const spent = await env.DB.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS s FROM plan_log WHERE user_id = ?").bind(user.id).first<{ s: number }>();
-  const spentUsd = spent?.s ?? 0;
+  let row: { plan: string; credit_usd: number } | null = null;
+  let spentUsd = 0;
+  try {
+    row = await env.DB.prepare("SELECT plan, credit_usd FROM users WHERE id = ?").bind(user.id).first<{ plan: string; credit_usd: number }>();
+    const spent = await env.DB.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS s FROM plan_log WHERE user_id = ?").bind(user.id).first<{ s: number }>();
+    spentUsd = spent?.s ?? 0;
+  } catch (e) {
+    // 迁移 0002 还没跑（没有 plan / cost_usd 列）：暂不限额，不阻塞使用
+    console.warn("billing columns missing, skipping quota", (e as Error).message);
+    return { plan: isAdmin(env, user.email) ? "admin" : "pro", spentUsd: 0, budgetUsd: null, remainingUsd: null };
+  }
   if (isAdmin(env, user.email)) return { plan: "admin", spentUsd, budgetUsd: null, remainingUsd: null };
   if (row?.plan === "pro") return { plan: "pro", spentUsd, budgetUsd: null, remainingUsd: null };
   const budgetUsd = FREE_BUDGET_USD + (row?.credit_usd ?? 0);

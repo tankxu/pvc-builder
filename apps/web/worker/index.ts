@@ -188,9 +188,17 @@ route("POST", "/api/chat", async (req, env, _p, ctx) => {
     try {
       const r = await chatStream(env, body, send);
       const cost = costUsd(r.model, r.usage.input, r.usage.output, r.usage.cacheRead);
-      await env.DB.prepare("INSERT INTO plan_log (id, user_id, prompt, ok, detail, input_tokens, output_tokens, cache_read_tokens, model, cost_usd, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(crypto.randomUUID(), user.id, promptText, JSON.stringify({ chat: true, plans: r.plans, messages: body.messages.length }), r.usage.input, r.usage.output, r.usage.cacheRead, r.model, cost, t)
-        .run();
+      const detail = JSON.stringify({ chat: true, plans: r.plans, messages: body.messages.length, model: r.model, costUsd: cost });
+      try {
+        await env.DB.prepare("INSERT INTO plan_log (id, user_id, prompt, ok, detail, input_tokens, output_tokens, cache_read_tokens, model, cost_usd, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)")
+          .bind(crypto.randomUUID(), user.id, promptText, detail, r.usage.input, r.usage.output, r.usage.cacheRead, r.model, cost, t)
+          .run();
+      } catch {
+        // 迁移 0002 未执行时退回旧字段
+        await env.DB.prepare("INSERT INTO plan_log (id, user_id, prompt, ok, detail, input_tokens, output_tokens, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?)")
+          .bind(crypto.randomUUID(), user.id, promptText, detail, r.usage.input, r.usage.output, t)
+          .run();
+      }
       const billing = await getBilling(env, user);
       await send({ type: "done", text: r.text, usage: r.usage, toolRounds: r.plans, costUsd: cost, remainingUsd: billing.remainingUsd });
     } catch (e) {
