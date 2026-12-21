@@ -1,0 +1,14 @@
+{
+  "name": "PVC Builder",
+  "short_name": "PVC Builder",
+  "description": "参数化 PVC 管结构搭建：3D 摆放、物料清单、接头 STL、AI 自动搭",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0d10",
+  "theme_color": "#4f8cff",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

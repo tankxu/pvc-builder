@@ -123,7 +123,7 @@ export default function App() {
 
       {/* 顶部左：品牌 + 方案名 */}
       <div className="float top-left">
-        <div className="brand"><span className="logo" />PVC Builder</div>
+        <div className="brand"><img className="logo" src="/logo.svg" width={22} height={22} alt="" />PVC Builder</div>
         <div className="divider" />
         <input className="title-input" value={assembly.name} onChange={(e) => setAssembly({ ...assembly, name: e.target.value })} aria-label="方案名" />
         {projectId && <span className="pill">云端</span>}

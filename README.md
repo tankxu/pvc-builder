@@ -1,3 +1,5 @@
+<p align="center"><img src="apps/web/public/logo.svg" width="96" alt="PVC Builder logo"></p>
+
 # PVC Builder
 
 用标准 PVC 管 + 3D 打印接头搭结构的参数化设计工具：管材库、参数化接头（STL）、3D builder（物料清单）、AI 自动搭。

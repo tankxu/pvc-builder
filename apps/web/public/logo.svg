@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="PVC Builder">
+  <defs>
+    <linearGradient id="g" x1="10" y1="8" x2="54" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4F8CFF"/>
+      <stop offset="1" stop-color="#7C3AED"/>
+    </linearGradient>
+    <linearGradient id="hl" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- 三向角接头：三根圆管从圆心伸向等轴测的 X、Y、Z -->
+  <g stroke="url(#g)" stroke-width="15" stroke-linecap="round" fill="none">
+    <path d="M32 36 V12"/>
+    <path d="M32 36 L11.2 48"/>
+    <path d="M32 36 L52.8 48"/>
+  </g>
+  <!-- 管身高光 -->
+  <g stroke="url(#hl)" stroke-width="3.6" stroke-linecap="round" fill="none" opacity=".7">
+    <path d="M28.2 32 V14"/>
+    <path d="M29 39.5 L13.5 48.5"/>
+    <path d="M36.6 33.6 L51 42"/>
+  </g>
+  <!-- 承口端面 -->
+  <g fill="#fff" opacity=".92">
+    <ellipse cx="32" cy="12" rx="6.2" ry="3.1"/>
+    <ellipse cx="11.2" cy="48" rx="6.2" ry="3.1" transform="rotate(-30 11.2 48)"/>
+    <ellipse cx="52.8" cy="48" rx="6.2" ry="3.1" transform="rotate(30 52.8 48)"/>
+  </g>
+  <g fill="url(#g)" opacity=".55">
+    <ellipse cx="32" cy="12" rx="3.4" ry="1.7"/>
+    <ellipse cx="11.2" cy="48" rx="3.4" ry="1.7" transform="rotate(-30 11.2 48)"/>
+    <ellipse cx="52.8" cy="48" rx="3.4" ry="1.7" transform="rotate(30 52.8 48)"/>
+  </g>
+</svg>

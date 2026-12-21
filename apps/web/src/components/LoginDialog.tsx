@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type User } from "../api.ts";
-import { IMail, IX } from "./icons.tsx";
+import { IX } from "./icons.tsx";
 
 export function LoginDialog({ onClose, onLogin }: { onClose: () => void; onLogin: (u: User) => void }) {
   const [email, setEmail] = useState("");
@@ -28,7 +28,7 @@ export function LoginDialog({ onClose, onLogin }: { onClose: () => void; onLogin
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" role="dialog" aria-modal onClick={(e) => e.stopPropagation()}>
         <button type="button" className="icon-btn modal-close" aria-label="关闭" onClick={onClose}><IX /></button>
-        <div className="modal-icon"><IMail /></div>
+        <div className="modal-icon"><img src="/logo.svg" width={30} height={30} alt="" /></div>
         <h2>邮箱登录</h2>
         <p className="hint">不用密码。输入邮箱，收一个 6 位验证码即可。登录后方案会存到云端，并可使用 AI 自动搭。</p>
         {stage === "email" ? (
