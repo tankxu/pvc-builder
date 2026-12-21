@@ -43,3 +43,4 @@ export const ISend = (p: P) => <svg {...base(p)}><path d="M21 3 10.5 13.5M21 3l-
 export const IBrain = (p: P) => <svg {...base(p)}><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 1 5.5A3 3 0 0 0 9 20a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3ZM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-1 5.5A3 3 0 0 1 15 20a3 3 0 0 1-3-3" /></svg>;
 export const IShield = (p: P) => <svg {...base(p)}><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z" /><path d="m9 12 2 2 4-4" /></svg>;
 export const IMessage = (p: P) => <svg {...base(p)}><path d="M4 5h16v11H8l-4 4V5Z" /></svg>;
+export const IRedo = (p: P) => <svg {...base(p)}><path d="m15 14 5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></svg>;

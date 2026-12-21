@@ -13,7 +13,7 @@ import { SettingsPanel } from "./components/panels/SettingsPanel.tsx";
 import { ProjectsPanel } from "./components/panels/ProjectsPanel.tsx";
 import { AiPanel } from "./components/panels/AiPanel.tsx";
 import { IconButton, Panel, Segmented, Toasts, toast } from "./components/ui.tsx";
-import { IBox, IChevronLeft, IChevronRight, IFolder, ILogout, IMoon, IPlus, ISliders, ISparkles, ISun, IUndo, IUser } from "./components/icons.tsx";
+import { IBox, IChevronLeft, IChevronRight, IFolder, ILogout, IMoon, IPlus, IRedo, ISliders, ISparkles, ISun, IUndo, IUser } from "./components/icons.tsx";
 
 export type Selection =
   | { type: "node"; id: string }
@@ -36,6 +36,7 @@ export default function App() {
   const [theme, toggleTheme] = useTheme();
   const [assembly, setAssemblyRaw] = useState<Assembly>(loadDraft);
   const [history, setHistory] = useState<Assembly[]>([]);
+  const [future, setFuture] = useState<Assembly[]>([]);
   const [selection, setSelectionRaw] = useState<Selection>(null);
   const [user, setUser] = useState<User | null>(null);
   const [aiEnabled, setAiEnabled] = useState(false);
@@ -52,6 +53,7 @@ export default function App() {
 
   const setAssembly = useCallback((a: Assembly) => {
     setAssemblyRaw((prev) => { setHistory((h) => [...h.slice(-49), prev]); return a; });
+    setFuture([]);
   }, []);
   const setSelection = useCallback((s: Selection) => {
     setSelectionRaw(s);
@@ -60,8 +62,15 @@ export default function App() {
   const undo = useCallback(() => {
     setHistory((h) => {
       if (!h.length) return h;
-      setAssemblyRaw(h[h.length - 1]);
+      setAssemblyRaw((cur) => { setFuture((f) => [...f, cur]); return h[h.length - 1]; });
       return h.slice(0, -1);
+    });
+  }, []);
+  const redo = useCallback(() => {
+    setFuture((f) => {
+      if (!f.length) return f;
+      setAssemblyRaw((cur) => { setHistory((h) => [...h.slice(-49), cur]); return f[f.length - 1]; });
+      return f.slice(0, -1);
     });
   }, []);
 
@@ -87,12 +96,13 @@ export default function App() {
         }
         setSelectionRaw(null);
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === "z") { e.preventDefault(); undo(); }
+      if ((e.metaKey || e.ctrlKey) && (e.key === "z" || e.key === "Z")) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+      if ((e.metaKey || e.ctrlKey) && e.key === "y") { e.preventDefault(); redo(); }
       if (e.key === "Escape") { setDock(null); setSelectionRaw(null); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [assembly, selection, setAssembly, undo]);
+  }, [assembly, selection, setAssembly, undo, redo]);
 
   const resolved = useMemo(() => resolveAssembly(assembly, pipes), [assembly]);
   const bom = useMemo(() => buildBom(resolved, pipes), [resolved]);
@@ -139,6 +149,7 @@ export default function App() {
       {/* 顶部右：操作 */}
       <div className="float top-right">
         <IconButton label="撤销 (⌘Z)" onClick={undo} disabled={!history.length}><IUndo /></IconButton>
+        <IconButton label="重做 (⌘⇧Z)" onClick={redo} disabled={!future.length}><IRedo /></IconButton>
         <IconButton label={theme === "dark" ? "切换到浅色" : "切换到深色"} onClick={toggleTheme}>{theme === "dark" ? <ISun /> : <IMoon />}</IconButton>
         <div className="divider" />
         {user ? (
