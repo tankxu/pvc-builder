@@ -7,16 +7,20 @@ import type { Selection } from "../../App.tsx";
 import { ConfirmButton, Field, Panel, toast } from "../ui.tsx";
 import { IDownload, IFolder, IUpload } from "../icons.tsx";
 
-export function ProjectsPanel({ assembly, onChange, onSelect, user, projects, projectId, onSaved, onOpen, onDeleted, onRequireLogin, onClose }: {
+export function ProjectsPanel({ assembly, onChange, onSelect, user, projects, projectId, onSaved, onOpen, onDeleted, onNew, onRequireLogin, onClose }: {
   assembly: Assembly; onChange: (a: Assembly) => void; onSelect: (s: Selection) => void;
   user: User | null; projects: ProjectMeta[]; projectId: string | null;
-  onSaved: (p: ProjectMeta) => void; onOpen: (id: string) => void; onDeleted: (id: string) => void; onRequireLogin: () => void; onClose: () => void;
+  onSaved: (p: ProjectMeta) => void; onOpen: (id: string) => void; onDeleted: (id: string) => void; onNew: () => void; onRequireLogin: () => void; onClose: () => void;
 }) {
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const save = async (asNew = false) => {
     if (!user) return onRequireLogin();
+    if (projectId && !asNew && assembly.nodes.length === 0 && assembly.segments.length === 0) {
+      const cur = projects.find((p) => p.id === projectId);
+      if (!window.confirm(`画布是空的，确定用空方案覆盖云端的「${cur?.name ?? "该方案"}」？`)) return;
+    }
     setSaving(true);
     try {
       const name = assembly.name || "未命名";
@@ -33,7 +37,8 @@ export function ProjectsPanel({ assembly, onChange, onSelect, user, projects, pr
     try {
       onChange(parseAssembly(JSON.parse(await f.text())));
       onSelect(null);
-      toast(`已导入「${f.name}」`, "success");
+      onNew();
+      toast(`已导入「${f.name}」（未关联云端方案，需要时另存）`, "success");
     } catch (e) {
       toast(`文件不合法：${(e as Error).message.slice(0, 120)}`, "error");
     }
@@ -44,10 +49,11 @@ export function ProjectsPanel({ assembly, onChange, onSelect, user, projects, pr
       <Field label="方案名">
         <input value={assembly.name} onChange={(e) => onChange({ ...assembly, name: e.target.value })} />
       </Field>
+      {projectId && <p className="hint">当前关联云端方案「{projects.find((p) => p.id === projectId)?.name ?? "…"}」，「保存」会覆盖它；「另存」或「新建」不会。</p>}
       <div className="btn-row">
         <button type="button" className="btn primary" disabled={saving} onClick={() => void save(false)}>{projectId ? "保存" : "保存到云端"}</button>
         {projectId && <button type="button" className="btn" disabled={saving} onClick={() => void save(true)}>另存</button>}
-        <button type="button" className="btn" onClick={() => { onChange(emptyAssembly(assembly.pipe)); onSelect(null); }}>新建</button>
+        <button type="button" className="btn" onClick={() => { onChange(emptyAssembly(assembly.pipe)); onSelect(null); onNew(); toast("已新建空方案（与云端方案解除关联）"); }}>新建</button>
       </div>
       <div className="btn-row">
         <button type="button" className="btn ghost" onClick={() => fileRef.current?.click()}><IUpload /> 导入 JSON</button>

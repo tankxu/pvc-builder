@@ -87,12 +87,38 @@ route("GET", "/api/projects/:id", async (req, env, p) => {
   if (!row) throw new HttpError(404, "项目不存在");
   return json({ project: { ...row, assembly: JSON.parse(row.assembly_json), assembly_json: undefined } });
 });
+async function snapshotVersion(env: Env, projectId: string, userId: string): Promise<void> {
+  // 覆盖前把旧内容存一份，误覆盖可找回；表惰性创建
+  const prev = await env.DB.prepare("SELECT name, assembly_json, updated_at FROM projects WHERE id = ? AND user_id = ?").bind(projectId, userId).first<{ name: string; assembly_json: string; updated_at: number }>();
+  if (!prev) return;
+  const insert = () => env.DB.prepare("INSERT INTO project_versions (id, project_id, user_id, name, assembly_json, saved_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(crypto.randomUUID(), projectId, userId, prev.name, prev.assembly_json, prev.updated_at, now()).run();
+  try { await insert(); } catch {
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_versions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, user_id TEXT NOT NULL, name TEXT NOT NULL, assembly_json TEXT NOT NULL, saved_at INTEGER NOT NULL, created_at INTEGER NOT NULL)").run();
+    await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_versions_project ON project_versions(project_id, created_at DESC)").run();
+    await insert();
+  }
+}
+route("GET", "/api/projects/:id/versions", async (req, env, p) => {
+  const user = await requireUser(env, req);
+  try {
+    const rows = await env.DB.prepare("SELECT id, name, saved_at, created_at, length(assembly_json) AS bytes FROM project_versions WHERE project_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 50").bind(p.id, user.id).all();
+    return json({ versions: rows.results });
+  } catch { return json({ versions: [] }); }
+});
+route("GET", "/api/projects/:id/versions/:vid", async (req, env, p) => {
+  const user = await requireUser(env, req);
+  const row = await env.DB.prepare("SELECT id, name, assembly_json, saved_at FROM project_versions WHERE id = ? AND project_id = ? AND user_id = ?").bind(p.vid, p.id, user.id).first<{ id: string; name: string; assembly_json: string; saved_at: number }>();
+  if (!row) throw new HttpError(404, "版本不存在");
+  return json({ version: { id: row.id, name: row.name, saved_at: row.saved_at, assembly: JSON.parse(row.assembly_json) } });
+});
 route("PUT", "/api/projects/:id", async (req, env, p) => {
   const user = await requireUser(env, req);
   const body = await readJson(req);
   const assembly = validateAssembly(body.assembly);
   const name = String(body.name ?? assembly.name ?? "未命名").slice(0, 80);
   const t = now();
+  await snapshotVersion(env, p.id, user.id);
   const r = await env.DB.prepare("UPDATE projects SET name = ?, assembly_json = ?, updated_at = ? WHERE id = ? AND user_id = ?")
     .bind(name, JSON.stringify(assembly), t, p.id, user.id)
     .run();

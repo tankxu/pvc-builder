@@ -175,6 +175,7 @@ export default function App() {
             onSaved={(p) => { setProjectId(p.id); void refreshProjects(); }}
             onOpen={(id) => void openProject(id)}
             onDeleted={(id) => { if (id === projectId) setProjectId(null); void refreshProjects(); }}
+            onNew={() => setProjectId(null)}
             onRequireLogin={() => setShowLogin(true)}
           />
         )}
