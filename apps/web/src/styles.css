@@ -62,3 +62,8 @@ ul.projects li button:first-child { flex: 1; text-align: left; overflow: hidden;
   .app { grid-template-columns: 1fr; grid-template-rows: 48px 50vh auto auto; grid-template-areas: "header" "main" "right" "left"; }
   .left, .right { border: 0; border-top: 1px solid var(--line); }
 }
+.ai-live { margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 6px; }
+.ai-live p { margin: 2px 0; }
+.thinking { max-height: 140px; overflow-y: auto; white-space: pre-wrap; font: inherit; font-size: 12px; margin: 6px 0 0; padding: 6px 8px; background: var(--panel-2); border-radius: 6px; line-height: 1.45; }
+.spinner { display: inline-block; width: 10px; height: 10px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; margin-right: 4px; }
+@keyframes spin { to { transform: rotate(360deg); } }

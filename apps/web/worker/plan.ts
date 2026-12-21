@@ -62,28 +62,79 @@ export interface PlanResult {
   rounds: number;
 }
 
-export async function planWithClaude(env: Env, prompt: string, pipeId: string, style: string): Promise<PlanResult> {
+/** 流式进度事件（SSE 的 event 名 + data） */
+export type PlanEvent =
+  | { type: "status"; round: number; stage: "start" | "thinking" | "generating" | "validating" | "repairing"; message: string }
+  | { type: "thinking"; round: number; delta: string }
+  | { type: "progress"; round: number; chars: number; nodes: number; segments: number }
+  | { type: "issues"; round: number; issues: string[] }
+  | { type: "result"; result: PlanResult; summary: ReturnType<typeof summarize> }
+  | { type: "error"; message: string };
+
+export function assertPlanEnabled(env: Env, pipeId: string): void {
   if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, "AI 规划未启用：管理员还没有配置 ANTHROPIC_API_KEY");
   if (!pipes.has(pipeId)) throw new HttpError(400, `未知管材 ${pipeId}`);
+}
+
+/**
+ * 流式规划：每一轮把 Claude 的思考摘要和生成进度实时推给前端，最后给出结果。
+ * emit 可能在客户端断开后抛错，调用方负责吞掉。
+ */
+export async function planWithClaudeStream(
+  env: Env,
+  prompt: string,
+  pipeId: string,
+  style: string,
+  emit: (e: PlanEvent) => Promise<void> | void,
+): Promise<PlanResult> {
+  assertPlanEnabled(env, pipeId);
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: prompt }];
   const usage = { input: 0, output: 0 };
   let last: { assembly: Assembly; problems: string[]; reasoning: string } | null = null;
 
   for (let round = 1; round <= 3; round++) {
-    const res = await client.messages.parse({
+    await emit({ type: "status", round, stage: "start", message: round === 1 ? "Claude 开始设计…" : `第 ${round} 轮：根据校验结果修正…` });
+    const stream = client.messages.stream({
       model: env.CLAUDE_MODEL || "claude-opus-5-5",
       max_tokens: 16000,
       system: systemPrompt(pipeId),
       messages,
+      thinking: { type: "adaptive", display: "summarized" },
       output_config: { format: zodOutputFormat(LlmGraphSchema), effort: "medium" },
     });
+    let announcedThinking = false;
+    let announcedText = false;
+    let lastProgressAt = 0;
+    stream.on("thinking", (delta) => {
+      if (!announcedThinking) {
+        announcedThinking = true;
+        void emit({ type: "status", round, stage: "thinking", message: "正在思考布局…" });
+      }
+      void emit({ type: "thinking", round, delta });
+    });
+    stream.on("text", (_delta, snapshot) => {
+      if (!announcedText) {
+        announcedText = true;
+        void emit({ type: "status", round, stage: "generating", message: "正在生成节点和连线…" });
+      }
+      const now = Date.now();
+      if (now - lastProgressAt > 150) {
+        lastProgressAt = now;
+        const nodes = (snapshot.match(/"position"/g) ?? []).length;
+        const segments = (snapshot.match(/"from"/g) ?? []).length;
+        void emit({ type: "progress", round, chars: snapshot.length, nodes, segments });
+      }
+    });
+    const res = await stream.finalMessage();
     usage.input += res.usage.input_tokens;
     usage.output += res.usage.output_tokens;
     if (res.stop_reason === "refusal") throw new HttpError(422, "模型拒绝了这个请求");
+    if (res.stop_reason === "max_tokens") throw new HttpError(502, "方案太大，超出了输出上限，请把需求拆小一点");
     const g = res.parsed_output as LlmGraph | null;
     if (!g) throw new HttpError(502, "模型没有返回可解析的方案");
 
+    await emit({ type: "status", round, stage: "validating", message: `收到 ${g.nodes.length} 个节点、${g.segments.length} 根管，正在选接头并校验…` });
     const { assembly, problems } = graphToAssembly({
       name: g.name,
       pipe: pipeId,
@@ -95,10 +146,10 @@ export async function planWithClaude(env: Env, prompt: string, pipeId: string, s
     const resolved = resolveAssembly(assembly, pipes);
     const issues = [...problems, ...resolved.errors, ...resolved.warnings];
     last = { assembly, problems: issues, reasoning: g.reasoning };
-    if (issues.length === 0 || assembly.nodes.length === 0 && round === 3) {
-      return { ...last, usage, rounds: round };
-    }
+    if (issues.length === 0) return { ...last, usage, rounds: round };
+    await emit({ type: "issues", round, issues });
     if (round === 3) break;
+    await emit({ type: "status", round, stage: "repairing", message: `发现 ${issues.length} 个问题，让 Claude 修正…` });
     messages.push({ role: "assistant", content: JSON.stringify(g) });
     messages.push({
       role: "user",

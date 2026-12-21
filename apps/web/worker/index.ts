@@ -2,12 +2,12 @@ import { PipeLibrary, parseAssembly, resolveAssembly, buildBom } from "@pvc/core
 import type { Env } from "./env.js";
 import { HttpError, json, now, readJson } from "./util.js";
 import { clearCookie, currentUser, logout, requestCode, requireUser, sessionCookie, verifyCode } from "./auth.js";
-import { planWithClaude, summarize } from "./plan.js";
+import { assertPlanEnabled, planWithClaudeStream, summarize, type PlanEvent } from "./plan.js";
 
 const pipes = new PipeLibrary();
 const MAX_ASSEMBLY_BYTES = 512 * 1024;
 
-type Handler = (req: Request, env: Env, params: Record<string, string>) => Promise<Response>;
+type Handler = (req: Request, env: Env, params: Record<string, string>, ctx: ExecutionContext) => Promise<Response>;
 const routes: { method: string; pattern: URLPattern; handler: Handler }[] = [];
 const route = (method: string, path: string, handler: Handler) =>
   routes.push({ method, pattern: new URLPattern({ pathname: path }), handler });
@@ -83,7 +83,7 @@ route("POST", "/api/bom", async (req) => {
   return json({ bom: buildBom(resolved, pipes) });
 });
 
-route("POST", "/api/plan", async (req, env) => {
+route("POST", "/api/plan", async (req, env, _p, ctx) => {
   const user = await requireUser(env, req);
   const body = await readJson(req);
   const prompt = String(body.prompt ?? "").trim();
@@ -91,19 +91,46 @@ route("POST", "/api/plan", async (req, env) => {
   if (prompt.length > 4000) throw new HttpError(400, "描述太长（≤4000 字）");
   const pipeId = String(body.pipe ?? pipes.defaultId);
   const style = ["round", "angular", "ribbed"].includes(String(body.style)) ? String(body.style) : "round";
+  assertPlanEnabled(env, pipeId); // 没配 key 等问题在开流之前就用普通 HTTP 错误返回
   const t = now();
-  try {
-    const result = await planWithClaude(env, prompt, pipeId, style);
-    await env.DB.prepare("INSERT INTO plan_log (id, user_id, prompt, ok, detail, input_tokens, output_tokens, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?)")
-      .bind(crypto.randomUUID(), user.id, prompt, JSON.stringify({ problems: result.problems, rounds: result.rounds }), result.usage.input, result.usage.output, t)
-      .run();
-    return json({ ...result, summary: summarize(result.assembly) });
-  } catch (e) {
-    await env.DB.prepare("INSERT INTO plan_log (id, user_id, prompt, ok, detail, created_at) VALUES (?, ?, ?, 0, ?, ?)")
-      .bind(crypto.randomUUID(), user.id, prompt, String((e as Error).message ?? e), t)
-      .run();
-    throw e;
-  }
+
+  // SSE：先把响应头交出去，后台继续跑规划并往流里写事件
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = writable.getWriter();
+  const enc = new TextEncoder();
+  let closed = false;
+  const send = async (e: PlanEvent) => {
+    if (closed) return;
+    try {
+      await writer.write(enc.encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
+    } catch {
+      closed = true; // 客户端断开
+    }
+  };
+  const job = (async () => {
+    const heartbeat = setInterval(() => { void writer.write(enc.encode(": ping\n\n")).catch(() => { closed = true; }); }, 15000);
+    try {
+      const result = await planWithClaudeStream(env, prompt, pipeId, style, send);
+      await send({ type: "result", result, summary: summarize(result.assembly) });
+      await env.DB.prepare("INSERT INTO plan_log (id, user_id, prompt, ok, detail, input_tokens, output_tokens, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?)")
+        .bind(crypto.randomUUID(), user.id, prompt, JSON.stringify({ problems: result.problems, rounds: result.rounds }), result.usage.input, result.usage.output, t)
+        .run();
+    } catch (e) {
+      const message = e instanceof HttpError ? e.message : (e as Error).message ?? "规划失败";
+      console.error("plan failed", e);
+      await send({ type: "error", message });
+      await env.DB.prepare("INSERT INTO plan_log (id, user_id, prompt, ok, detail, created_at) VALUES (?, ?, ?, 0, ?, ?)")
+        .bind(crypto.randomUUID(), user.id, prompt, message, t)
+        .run();
+    } finally {
+      clearInterval(heartbeat);
+      try { await writer.close(); } catch { /* already closed */ }
+    }
+  })();
+  ctx.waitUntil(job);
+  return new Response(readable, {
+    headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" },
+  });
 });
 
 function validateAssembly(raw: unknown) {
@@ -116,7 +143,7 @@ function validateAssembly(raw: unknown) {
 }
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
     if (!url.pathname.startsWith("/api/")) return new Response(null, { status: 404 });
     try {
@@ -124,7 +151,7 @@ export default {
         if (r.method !== request.method) continue;
         const m = r.pattern.exec(url);
         if (m) {
-          const res = await r.handler(request, env, (m.pathname.groups ?? {}) as Record<string, string>);
+          const res = await r.handler(request, env, (m.pathname.groups ?? {}) as Record<string, string>, ctx);
           res.headers.set("cache-control", "no-store");
           return res;
         }

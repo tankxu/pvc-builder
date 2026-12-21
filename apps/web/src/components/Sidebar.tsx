@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FITTING_TYPES, parseAssembly, type Assembly, type FittingStyle, type FittingTypeId } from "@pvc/core";
 import { planBoxFrame } from "@pvc/core/ai";
-import { api, type ProjectMeta, type User } from "../api.ts";
+import { api, planStream, type PlanEvent, type ProjectMeta, type User } from "../api.ts";
 import { addNode, emptyAssembly, pipes, setClearance, setPipe, setStyle } from "../model.ts";
 import type { Selection } from "../App.tsx";
 
@@ -21,24 +21,47 @@ export function Sidebar({ assembly, onChange, onSelect, user, aiEnabled, project
   const [prompt, setPrompt] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
   const [aiMsg, setAiMsg] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState<string | null>(null);
+  const [aiThinking, setAiThinking] = useState("");
+  const [aiProgress, setAiProgress] = useState<{ round: number; nodes: number; segments: number } | null>(null);
+  const [aiIssues, setAiIssues] = useState<string[]>([]);
+  const abortRef = useRef<AbortController | null>(null);
+  const thinkingRef = useRef<HTMLPreElement>(null);
+  useEffect(() => { thinkingRef.current?.scrollTo({ top: thinkingRef.current.scrollHeight }); }, [aiThinking]);
   const [box, setBox] = useState({ w: 600, d: 400, h: 800 });
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const onPlanEvent = (e: PlanEvent) => {
+    if (e.type === "status") {
+      setAiStatus(`第 ${e.round} 轮 · ${e.message}`);
+      if (e.stage === "start") { setAiThinking(""); setAiProgress(null); }
+    } else if (e.type === "thinking") setAiThinking((t) => (t + e.delta).slice(-4000));
+    else if (e.type === "progress") setAiProgress({ round: e.round, nodes: e.nodes, segments: e.segments });
+    else if (e.type === "issues") setAiIssues(e.issues);
+  };
   const runAi = async () => {
     if (!user) return onRequireLogin();
     setAiBusy(true);
     setAiMsg(null);
+    setAiIssues([]);
+    setAiThinking("");
+    setAiProgress(null);
+    setAiStatus("连接中…");
+    const ac = new AbortController();
+    abortRef.current = ac;
     try {
-      const r = await api.plan(prompt, assembly.pipe, assembly.fitting.style);
+      const r = await planStream(prompt, assembly.pipe, assembly.fitting.style, onPlanEvent, ac.signal);
       onChange(r.assembly);
       onSelect(null);
       const lines = [r.reasoning, ...(r.problems.length ? ["未完全解决的问题：", ...r.problems.map((p) => `· ${p}`)] : [])];
       setAiMsg(`${lines.join("\n")}\n（${r.rounds} 轮，${r.usage.input + r.usage.output} tokens）`);
     } catch (e) {
-      setAiMsg((e as Error).message);
+      setAiMsg(ac.signal.aborted ? "已取消" : (e as Error).message);
     } finally {
       setAiBusy(false);
+      setAiStatus(null);
+      abortRef.current = null;
     }
   };
 
@@ -144,7 +167,18 @@ export function Sidebar({ assembly, onChange, onSelect, user, aiEnabled, project
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
         />
-        <button disabled={aiBusy || prompt.trim().length < 4 || !aiEnabled} onClick={() => void runAi()}>{aiBusy ? "Claude 正在设计…" : user ? "生成方案" : "登录后生成"}</button>
+        <div className="row">
+          <button disabled={aiBusy || prompt.trim().length < 4 || !aiEnabled} onClick={() => void runAi()}>{aiBusy ? "Claude 正在设计…" : user ? "生成方案" : "登录后生成"}</button>
+          {aiBusy && <button className="ghost" onClick={() => abortRef.current?.abort()}>取消</button>}
+        </div>
+        {aiBusy && (
+          <div className="ai-live">
+            <p className="small"><span className="spinner" /> {aiStatus}</p>
+            {aiProgress && <p className="small muted">已生成 {aiProgress.nodes} 个节点、{aiProgress.segments} 根管…</p>}
+            {aiThinking && <pre ref={thinkingRef} className="thinking small muted">{aiThinking}</pre>}
+            {aiIssues.length > 0 && <div className="warn small">{aiIssues.slice(0, 6).map((w, i) => <p key={i}>⚠ {w}</p>)}</div>}
+          </div>
+        )}
         {aiMsg && <pre className="notice">{aiMsg}</pre>}
       </section>
     </div>
