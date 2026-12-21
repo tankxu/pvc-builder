@@ -1,6 +1,6 @@
 import type { Assembly, FittingStyle } from "@pvc/core";
 import { pipes, setClearance, setPipe, setStyle } from "../../model.ts";
-import { Field, Panel, Segmented } from "../ui.tsx";
+import { Field, Panel, Segmented, Slider } from "../ui.tsx";
 import { Select } from "../Select.tsx";
 
 export function SettingsPanel({ assembly, onChange, onClose }: { assembly: Assembly; onChange: (a: Assembly) => void; onClose: () => void }) {
@@ -31,7 +31,7 @@ export function SettingsPanel({ assembly, onChange, onClose }: { assembly: Assem
       </Field>
       <Field label="承口间隙" hint="直径方向，PETG 建议 0.3，试打后校正">
         <div className="range-row">
-          <input type="range" min={0} max={1} step={0.05} value={assembly.fitting.clearance} onChange={(e) => onChange(setClearance(assembly, Number(e.target.value)))} />
+          <Slider min={0} max={1} step={0.05} value={assembly.fitting.clearance} ariaLabel="承口间隙" onChange={(v) => onChange(setClearance(assembly, v))} />
           <input type="number" step={0.05} min={0} max={2} value={assembly.fitting.clearance} onChange={(e) => onChange(setClearance(assembly, Number(e.target.value)))} />
           <span className="unit">mm</span>
         </div>

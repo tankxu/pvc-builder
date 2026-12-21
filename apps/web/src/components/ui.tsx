@@ -46,12 +46,31 @@ export function Segmented<T extends string>({ value, onChange, options, size }: 
   );
 }
 
+/** 字段容器。用 div 而不是 label：label 会把点击转发给第一个可标记元素，里面放分段控件/多个按钮会出错 */
 export function Field({ label, hint, children, inline }: { label: ReactNode; hint?: ReactNode; children: ReactNode; inline?: boolean }) {
   return (
-    <label className={`field ${inline ? "inline" : ""}`}>
-      <span className="field-label">{label}{hint && <em className="field-hint">{hint}</em>}</span>
+    <div className={`field ${inline ? "inline" : ""}`}>
+      <div className="field-label">{label}{hint && <em className="field-hint">{hint}</em>}</div>
       {children}
-    </label>
+    </div>
+  );
+}
+
+/** 自绘滑杆：轨道 + 已选区段 + 拇指 */
+export function Slider({ value, min, max, step, onChange, ariaLabel }: { value: number; min: number; max: number; step: number; onChange: (v: number) => void; ariaLabel?: string }) {
+  const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+  return (
+    <input
+      type="range"
+      className="slider"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      aria-label={ariaLabel}
+      style={{ "--pct": `${pct}%` } as React.CSSProperties}
+      onChange={(e) => onChange(Number(e.target.value))}
+    />
   );
 }
 
