@@ -25,6 +25,8 @@ export default defineConfig(({ mode }) => ({
       // 本地开发没有邮件通道时设为 "1"，验证码直接回给前端；线上必须 "0"
       DEV_ECHO_CODE: bindings.text(mode === "development" ? "1" : "0"),
       CLAUDE_MODEL: bindings.text("claude-opus-5-5"),
+      // 线上密钥用 `cf workers secrets update ANTHROPIC_API_KEY`；本地调试可用环境变量 PVC_DEV_ANTHROPIC_KEY 注入
+      ...(mode === "development" && process.env.PVC_DEV_ANTHROPIC_KEY ? { ANTHROPIC_API_KEY: bindings.text(process.env.PVC_DEV_ANTHROPIC_KEY) } : {}),
       DB: bindings.d1({ name: "pvc-builder", id: "76336dd5-c733-4680-9536-6b86082b9c0e" }),
       EMAIL: bindings.sendEmail({ allowedSenderAddresses: ["login@pvc.tankxu.com"] }),
     },
