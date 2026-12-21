@@ -80,3 +80,43 @@ export function partBuild(a: Assembly, part: Part): Promise<PartBuild> {
   }
   return p;
 }
+
+/* ---------- 缩略图：离屏渲染几何 → PNG dataURL ---------- */
+let thumbRenderer: THREE.WebGLRenderer | null = null;
+const thumbCache = new Map<string, string>();
+export function geometryThumbnail(key: string, geometry: THREE.BufferGeometry, color: string, size = 144): string {
+  const cacheKey = `${key}|${color}|${size}`;
+  const hit = thumbCache.get(cacheKey);
+  if (hit) return hit;
+  if (!thumbRenderer) {
+    thumbRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    thumbRenderer.setPixelRatio(1);
+    thumbRenderer.setClearColor(0x000000, 0);
+  }
+  const r = thumbRenderer;
+  r.setSize(size, size, false);
+  const scene = new THREE.Scene();
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05 }));
+  // 以包围盒中心为原点，等轴测视角
+  geometry.computeBoundingBox();
+  const bb = geometry.boundingBox!;
+  const center = bb.getCenter(new THREE.Vector3());
+  const radius = bb.getSize(new THREE.Vector3()).length() / 2;
+  mesh.position.copy(center).negate();
+  scene.add(mesh);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+  const key1 = new THREE.DirectionalLight(0xffffff, 1.3); key1.position.set(1, 1.6, 1.2); scene.add(key1);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.45); fill.position.set(-1.2, 0.4, -0.8); scene.add(fill);
+  const cam = new THREE.OrthographicCamera(-radius, radius, radius, -radius, 0.1, radius * 10);
+  // 我们的 Z 向上：把相机放在 (+x, -y, +z) 方向，up 设为 Z
+  cam.up.set(0, 0, 1);
+  cam.position.set(radius * 2.2, -radius * 2.6, radius * 1.9);
+  cam.lookAt(0, 0, 0);
+  cam.zoom = 0.92;
+  cam.updateProjectionMatrix();
+  r.render(scene, cam);
+  const url = r.domElement.toDataURL("image/png");
+  mesh.material.dispose();
+  thumbCache.set(cacheKey, url);
+  return url;
+}

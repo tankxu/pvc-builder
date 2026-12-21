@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Assembly, Bom } from "@pvc/core";
 import { formatBom } from "@pvc/core";
-import { downloadBytes, fittingStl, partBuild, type PartBuild } from "../geometry.ts";
+import { downloadBytes, fittingGeometry, fittingStl, geometryThumbnail, partBuild, type PartBuild } from "../geometry.ts";
 import { IDownload } from "./icons.tsx";
 import { toast } from "./ui.tsx";
 
@@ -46,6 +46,7 @@ export function BomPanel({ assembly, bom }: { assembly: Assembly; bom: Bom }) {
         <ul className="fit-list">
           {bom.fittings.map((f) => (
             <li key={f.key}>
+              <FitThumb assembly={assembly} specKey={f.key} ports={f.ports} />
               <div className="fit-main">
                 <div className="fit-title">{f.label} <span className="dim">× {f.qty}</span></div>
                 <div className="dim">承口 Ø{f.dims.boreDiameter} · 深 {f.dims.socketDepth} · 外 Ø{f.dims.outerDiameter}{f.type === "custom" ? ` · 节点 ${f.nodes.join(", ")}` : ""}</div>
@@ -58,7 +59,7 @@ export function BomPanel({ assembly, bom }: { assembly: Assembly; bom: Bom }) {
         </ul>
       )}
       {bom.fittings.length > 1 && (
-        <button type="button" className="btn block" disabled={busy !== null} onClick={async () => { for (const f of bom.fittings) await dl(f); }}>
+        <button type="button" className="btn block mt" disabled={busy !== null} onClick={async () => { for (const f of bom.fittings) await dl(f); }}>
           <IDownload /> 下载全部接头 STL
         </button>
       )}
@@ -93,6 +94,7 @@ function PartRow({ assembly, part }: { assembly: Assembly; part: Assembly["parts
   }, [JSON.stringify(part), assembly.pipe, assembly.fitting.clearance]);
   return (
     <li>
+      <div className="thumb-img">{b ? <img src={geometryThumbnail(`part|${part.id}|${JSON.stringify(part.shapes)}`, b.geometry, "#f0b35a")} alt="" /> : <span className="spinner" />}</div>
       <div className="fit-main">
         <div className="fit-title">{part.name} <span className="dim">× {part.qty}</span></div>
         {part.description && <div className="dim">{part.description}</div>}
@@ -105,4 +107,17 @@ function PartRow({ assembly, part }: { assembly: Assembly; part: Assembly["parts
       </button>
     </li>
   );
+}
+
+function FitThumb({ assembly, specKey, ports }: { assembly: Assembly; specKey: string; ports: readonly [number, number, number][] }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const k = `${specKey}|${assembly.pipe}|${JSON.stringify(assembly.fitting)}`;
+  useEffect(() => {
+    let alive = true;
+    setUrl(null);
+    fittingGeometry(assembly, specKey, ports).then((g) => alive && setUrl(geometryThumbnail(k, g, "#e7e3dc"))).catch(() => undefined);
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [k]);
+  return <div className="thumb-img">{url ? <img src={url} alt="" /> : <span className="spinner" />}</div>;
 }
