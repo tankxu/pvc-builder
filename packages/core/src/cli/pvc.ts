@@ -90,7 +90,7 @@ async function cmdBom(argv: string[]) {
   if (values.stl) {
     await mkdir(values.stl, { recursive: true });
     for (const f of bom.fittings) {
-      const g = await generateFitting(bom.pipe, f.type, asm.fitting);
+      const g = await generateFitting(bom.pipe, f.ports, asm.fitting);
       await writeFile(join(values.stl, f.file), manifoldToStl(g.manifold, f.file));
       g.manifold.delete();
       console.log(`已导出 ${join(values.stl, f.file)}`);

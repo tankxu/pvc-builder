@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { OrbitControls, Grid, GizmoHelper, useGizmoContext } from "@react-three/drei";
 import * as THREE from "three";
-import { worldPorts, type Assembly, type FittingTypeId, type ResolvedAssembly, type Vec3 } from "@pvc/core";
+import { worldPorts, type Assembly, type ResolvedAssembly, type Vec3 } from "@pvc/core";
 import { fittingGeometry } from "../geometry.ts";
-import { fittingDims, pipes, usedPorts } from "../model.ts";
+import { fittingDims, nodeSpec, pipes, usedPorts } from "../model.ts";
 import type { Selection } from "../App.tsx";
 
 const PIPE_COLOR = "#4f9ee0";
@@ -26,13 +26,13 @@ function quatFromEuler(e: Vec3): THREE.Quaternion {
   return new THREE.Quaternion().setFromRotationMatrix(m);
 }
 
-function useFittingGeometry(a: Assembly, type: FittingTypeId): THREE.BufferGeometry | null {
+function useFittingGeometry(a: Assembly, specKey: string, ports: readonly Vec3[]): THREE.BufferGeometry | null {
   const [geom, setGeom] = useState<THREE.BufferGeometry | null>(null);
-  const key = `${type}|${a.pipe}|${JSON.stringify(a.fitting)}`;
+  const key = `${specKey}|${a.pipe}|${JSON.stringify(a.fitting)}`;
   useEffect(() => {
     let alive = true;
     setGeom(null);
-    fittingGeometry(a, type).then((g) => alive && setGeom(g)).catch((e) => console.error(e));
+    fittingGeometry(a, specKey, ports).then((g) => alive && setGeom(g)).catch((e) => console.error(e));
     return () => {
       alive = false;
     };
@@ -50,9 +50,10 @@ function FittingMesh({ a, node, selected, onSelect, onSelectPort, showPorts, fit
   onSelect: () => void;
   onSelectPort: (port: number) => void;
 }) {
-  const geom = useFittingGeometry(a, node.fitting);
+  const spec = nodeSpec(node);
+  const geom = useFittingGeometry(a, spec.key, spec.ports);
   const quat = useMemo(() => quatFromEuler(node.rotation), [node.rotation]);
-  const dims = fittingDims(a, node.fitting);
+  const dims = fittingDims(a, spec.ports);
   const used = usedPorts(a);
   const ports = worldPorts(node);
   const r = dims.outerDiameter / 2;
@@ -213,7 +214,7 @@ export function Scene({ assembly, resolved, selection, onSelect, theme }: {
   // 地面网格放在结构最低点之下：轴线在 z=0 时管身会穿过 z=0 平面，网格线和管面深度打架会闪烁
   const groundZ = useMemo(() => {
     let minZ = 0;
-    for (const n of assembly.nodes) minZ = Math.min(minZ, n.position[2] - fittingDims(assembly, n.fitting).outerDiameter / 2);
+    for (const n of assembly.nodes) minZ = Math.min(minZ, n.position[2] - fittingDims(assembly, nodeSpec(n).ports).outerDiameter / 2);
     for (const s of assembly.segments) for (const e of [s.from, s.to]) if ("free" in e) minZ = Math.min(minZ, e.free[2] - radius);
     return Math.floor(minZ) - 1;
   }, [assembly, radius]);

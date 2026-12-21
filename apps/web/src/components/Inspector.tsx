@@ -1,16 +1,21 @@
 import { useState } from "react";
 import {
   FITTING_TYPES, worldPorts, attachedDirections, isConnected, moveFreeEnd, moveNode, realignNode, setNodeFitting, setSegmentCenterDistance,
-  type Assembly, type FittingTypeId,
+  fittingLabel, nodePorts, portAngles,
+  type Assembly, type FittingRef, type FittingTypeId,
 } from "@pvc/core";
 import type { Selection } from "../App.tsx";
-import { capFreeEnd, extendFromPort, fittingDims, removeNode, removeSegment, updateNode, usedPorts } from "../model.ts";
+import { capFreeEnd, extendFromPort, fittingDims, nodeSpec, removeNode, removeSegment, updateNode, usedPorts } from "../model.ts";
 import { Field, Vec3Input, toast } from "./ui.tsx";
 import { IPointer, ITrash } from "./icons.tsx";
 import { Select } from "./Select.tsx";
 import { FITTING_OPTIONS } from "./FittingGlyph.tsx";
 
 const END_OPTIONS = [{ value: "free" as const, label: "自由端（管头）", hint: "不装接头" }, ...FITTING_OPTIONS];
+const TYPE_OPTIONS: { value: FittingRef; label: string; hint: string; icon?: React.ReactNode; searchText: string }[] = [
+  ...FITTING_OPTIONS,
+  { value: "custom", label: "自定义", hint: "按已接管方向", searchText: "自定义 custom" },
+];
 const fmtDir = (d: readonly number[]) => {
   const names = ["X", "Y", "Z"];
   const i = d.findIndex((v) => Math.abs(v) > 0.9);
@@ -48,16 +53,23 @@ export function Inspector({ assembly, selection, onChange, onSelect }: {
     return (
       <div className="inspector">
         <div className="insp-head">
-          <div><div className="insp-kicker">接头 · {n.id}</div><div className="insp-title">{FITTING_TYPES[n.fitting].label}</div></div>
+          <div><div className="insp-kicker">接头 · {n.id}</div><div className="insp-title">{n.fitting === "custom" ? "自定义接头" : FITTING_TYPES[n.fitting].label}</div></div>
           <button type="button" className="icon-btn danger" title="删除接头及所接管段" onClick={() => { onChange(removeNode(assembly, n.id)); onSelect(null); }}><ITrash /></button>
         </div>
         <Field label="类型" hint={connected ? "会自动选能接上现有管的朝向" : undefined}>
-          <Select<FittingTypeId>
+          <Select<FittingRef>
             value={n.fitting}
-            options={FITTING_OPTIONS}
+            options={TYPE_OPTIONS}
             onChange={(f) => { const r = setNodeFitting(assembly, n.id, f); if (r.error) toast(r.error, "error"); else onChange(r.assembly); }}
           />
         </Field>
+        {n.fitting === "custom" && (
+          <div className="kv">
+            <span>端口</span><b>{nodePorts(n).length} 个</b>
+            <span>夹角</span><b>{[...new Set(portAngles(nodePorts(n)))].sort((a, b) => a - b).map((x) => `${x}°`).join(" / ") || "—"}</b>
+            <span>说明</span><b className="dim" style={{ fontWeight: 400 }}>{fittingLabel("custom", nodePorts(n))}，按实际管方向 3D 打印</b>
+          </div>
+        )}
         <Field label="位置" hint="mm · 相连结构会跟着动"><Vec3Input value={n.position} onChange={(v) => onChange(moveNode(assembly, n.id, v))} /></Field>
         {connected ? (
           <div className="lock-note">
@@ -109,7 +121,7 @@ export function Inspector({ assembly, selection, onChange, onSelect }: {
   if (!seg) return null;
   const endPos = (e: typeof seg.from) => ("free" in e ? e.free : assembly.nodes.find((x) => x.id === e.node)!.position);
   const center = dist(endPos(seg.from), endPos(seg.to));
-  const stopOf = (e: typeof seg.from) => ("free" in e ? 0 : fittingDims(assembly, assembly.nodes.find((x) => x.id === e.node)!.fitting).stop);
+  const stopOf = (e: typeof seg.from) => ("free" in e ? 0 : fittingDims(assembly, nodeSpec(assembly.nodes.find((x) => x.id === e.node)!).ports).stop);
   const cut = center - stopOf(seg.from) - stopOf(seg.to);
   return (
     <div className="inspector">

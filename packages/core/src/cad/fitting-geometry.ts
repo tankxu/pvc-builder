@@ -10,13 +10,18 @@ import {
   type FittingTypeId,
   type Vec3,
 } from "../core/fittings.js";
+
+/** 接头规格：目录类型 id，或任意一组端口方向（自定义接头） */
+export type FittingSpec = FittingTypeId | readonly Vec3[];
+const specPorts = (spec: FittingSpec): readonly Vec3[] => (typeof spec === "string" ? FITTING_TYPES[spec].ports : spec.map((p) => normalize(p)));
 import type { PipeSpec } from "../core/pipes.js";
 import { angleBetween, cross, length, normalize, scale, add } from "../core/math.js";
 
 export interface FittingGeometry {
   manifold: Manifold;
   dims: FittingDims;
-  type: FittingTypeId;
+  type: FittingTypeId | "custom";
+  ports: readonly Vec3[];
   pipe: PipeSpec;
   options: FittingOptions;
 }
@@ -48,14 +53,14 @@ function perpendicular(dir: Vec3): Vec3 {
  */
 export async function generateFitting(
   pipe: PipeSpec,
-  type: FittingTypeId,
+  spec: FittingSpec,
   optionsInput: FittingOptionsInput = {},
 ): Promise<FittingGeometry> {
   const options = FittingOptionsSchema.parse(optionsInput);
-  const dims = computeFittingDims(pipe, type, options);
+  const ports = specPorts(spec);
+  const dims = computeFittingDims(pipe, ports, options);
   const wasm = await getManifold();
   const { Manifold } = wasm;
-  const ports = FITTING_TYPES[type].ports;
   const ro = dims.outerDiameter / 2;
   const ri = inscribedRadiusFix(dims.boreDiameter / 2);
   const rp = inscribedRadiusFix(dims.passageDiameter / 2);
@@ -129,16 +134,16 @@ export async function generateFitting(
   }
   const result = Manifold.difference(solid, keep(Manifold.union(cuts)));
   for (const m of trash) if (m !== result) m.delete();
-  return { manifold: result, dims, type, pipe, options };
+  return { manifold: result, dims, type: typeof spec === "string" ? spec : "custom", ports, pipe, options };
 }
 
 /** 检查各承口孔互不相交（用于测试 stop 的计算） */
-export async function boresIntersect(pipe: PipeSpec, type: FittingTypeId, optionsInput: FittingOptionsInput = {}): Promise<boolean> {
+export async function boresIntersect(pipe: PipeSpec, spec: FittingSpec, optionsInput: FittingOptionsInput = {}): Promise<boolean> {
   const options = FittingOptionsSchema.parse(optionsInput);
-  const dims = computeFittingDims(pipe, type, options);
+  const ports = specPorts(spec);
+  const dims = computeFittingDims(pipe, ports, options);
   const { Manifold } = await getManifold();
   const ri = dims.boreDiameter / 2;
-  const ports = FITTING_TYPES[type].ports;
   const bores = ports.map((p) => along(Manifold.cylinder(dims.socketDepth + 1, ri).translate([0, 0, dims.stop]), p));
   let hit = false;
   for (let i = 0; i < bores.length && !hit; i++)

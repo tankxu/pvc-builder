@@ -1,18 +1,22 @@
 import { z } from "zod";
-import { FittingTypeIdSchema, FittingOptionsSchema, FITTING_TYPES, computeFittingDims, type Vec3 } from "./fittings.js";
+import { FittingRefSchema, FittingOptionsSchema, computeFittingDims, portsOf, type Vec3 } from "./fittings.js";
 import { PipeLibrary } from "./pipes.js";
 import { add, angleBetween, length, normalize, rotateEuler, scale, sub } from "./math.js";
 
 const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
 
-export const NodeSchema = z.object({
-  id: z.string(),
-  fitting: FittingTypeIdSchema,
-  position: Vec3Schema,
-  /** 欧拉角（度），依次绕 X、Y、Z */
-  rotation: Vec3Schema.default([0, 0, 0]),
-  label: z.string().optional(),
-});
+export const NodeSchema = z
+  .object({
+    id: z.string(),
+    fitting: FittingRefSchema,
+    /** fitting === "custom" 时的本地端口方向（单位向量，任意角度） */
+    ports: z.array(Vec3Schema).min(1).max(8).optional(),
+    position: Vec3Schema,
+    /** 欧拉角（度），依次绕 X、Y、Z */
+    rotation: Vec3Schema.default([0, 0, 0]),
+    label: z.string().optional(),
+  })
+  .refine((n) => n.fitting !== "custom" || (n.ports && n.ports.length > 0), { message: "custom 接头必须给 ports" });
 export type AssemblyNode = z.infer<typeof NodeSchema>;
 
 export const SegmentEndSchema = z.union([
@@ -72,8 +76,10 @@ export interface ResolvedAssembly {
 }
 
 export function worldPorts(node: AssemblyNode): Vec3[] {
-  return FITTING_TYPES[node.fitting].ports.map((p) => rotateEuler(p, node.rotation));
+  return portsOf(node.fitting, node.ports).map((p) => rotateEuler(normalize(p), node.rotation));
 }
+/** 节点接头的本地端口（目录件或自定义） */
+export const nodePorts = (node: AssemblyNode): readonly Vec3[] => portsOf(node.fitting, node.ports);
 
 export function parseAssembly(input: unknown): Assembly {
   return AssemblySchema.parse(input);
@@ -108,7 +114,7 @@ export function resolveAssembly(asm: Assembly, pipes: PipeLibrary = new PipeLibr
     const key = `${node.id}#${end.port}`;
     if (used.has(key)) errors.push(`节点 ${node.id} 的端口 ${end.port} 被多根管段使用`);
     used.add(key);
-    const dims = computeFittingDims(pipe, node.fitting, asm.fitting);
+    const dims = computeFittingDims(pipe, nodePorts(node), asm.fitting);
     const direction = dirs[end.port];
     return {
       node,

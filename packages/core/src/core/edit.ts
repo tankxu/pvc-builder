@@ -5,7 +5,7 @@
  *   · 与该轴垂直的管：必须保持与轴平行，所以对端也要移动 Δ（递归传播）。
  * 这样改框架一个角的高度 = 整个顶面抬起、四条腿一起变长。
  */
-import { FITTING_TYPES, type FittingTypeId, type Vec3 } from "./fittings.js";
+import { FITTING_TYPES, type FittingRef, type FittingTypeId, type Vec3 } from "./fittings.js";
 import type { Assembly, AssemblyNode, Segment, SegmentEnd } from "./assembly.js";
 import { worldPorts } from "./assembly.js";
 import { CUBE_ROTATIONS, angleBetween, findCubeRotation, normalize, rotateEuler, sub } from "./math.js";
@@ -138,13 +138,18 @@ export function rotationCovering(fitting: FittingTypeId, dirs: Vec3[]): Vec3 | n
  * 改节点的接头类型：自动选一个旋转满足已接的管；如果该类型做不到，返回 error。
  * 端口编号会变，所以同时重写相连管段的 port 下标。
  */
-export function setNodeFitting(a: Assembly, nodeId: string, fitting: FittingTypeId): { assembly: Assembly; error?: string } {
+export function setNodeFitting(a: Assembly, nodeId: string, fitting: FittingRef): { assembly: Assembly; error?: string } {
   const node = a.nodes.find((n) => n.id === nodeId);
   if (!node) return { assembly: a, error: "节点不存在" };
   const dirs = attachedDirections(a, nodeId);
+  if (fitting === "custom") {
+    const ports = dirs.length ? dirs : node.ports ?? worldPorts(node);
+    const newNode: AssemblyNode = { ...node, fitting: "custom", ports: ports.map((d) => [...d] as Vec3), rotation: [0, 0, 0] };
+    return { assembly: rewirePorts({ ...a, nodes: a.nodes.map((n) => (n.id === nodeId ? newNode : n)) }, nodeId) };
+  }
   const rotation = dirs.length ? rotationCovering(fitting, dirs) : node.rotation;
   if (!rotation) return { assembly: a, error: `${FITTING_TYPES[fitting].label} 的端口方向满足不了已接的 ${dirs.length} 根管` };
-  const newNode: AssemblyNode = { ...node, fitting, rotation };
+  const newNode: AssemblyNode = { ...node, fitting, rotation, ports: undefined };
   return { assembly: rewirePorts({ ...a, nodes: a.nodes.map((n) => (n.id === nodeId ? newNode : n)) }, nodeId) };
 }
 
@@ -154,6 +159,10 @@ export function realignNode(a: Assembly, nodeId: string): { assembly: Assembly; 
   if (!node) return { assembly: a, error: "节点不存在" };
   const dirs = attachedDirections(a, nodeId);
   if (!dirs.length) return { assembly: a };
+  if (node.fitting === "custom") {
+    const newNode: AssemblyNode = { ...node, ports: dirs.map((d) => [...d] as Vec3), rotation: [0, 0, 0] };
+    return { assembly: rewirePorts({ ...a, nodes: a.nodes.map((n) => (n.id === nodeId ? newNode : n)) }, nodeId) };
+  }
   const rotation = rotationCovering(node.fitting, dirs);
   if (!rotation) return { assembly: a, error: `${FITTING_TYPES[node.fitting].label} 的端口方向满足不了已接的 ${dirs.length} 根管` };
   return { assembly: rewirePorts({ ...a, nodes: a.nodes.map((n) => (n.id === nodeId ? { ...n, rotation } : n)) }, nodeId) };

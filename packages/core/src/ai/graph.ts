@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import { AssemblySchema, type Assembly, type AssemblyInput, worldPorts } from "../core/assembly.js";
-import { FITTING_TYPES, FittingOptionsSchema, FittingTypeIdSchema, type FittingTypeId, type Vec3 } from "../core/fittings.js";
+import { FITTING_TYPES, FittingOptionsSchema, FittingTypeIdSchema, MIN_PORT_ANGLE_DEG, portAngles, type FittingTypeId, type Vec3 } from "../core/fittings.js";
 import { DEFAULT_PIPE_ID } from "../core/pipes.js";
 import { CUBE_ROTATIONS, angleBetween, findCubeRotation, normalize, rotateEuler, sub } from "../core/math.js";
 
@@ -14,7 +14,7 @@ const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
 export const GraphNodeSchema = z.object({
   id: z.string(),
   position: Vec3Schema,
-  /** 可选：指定接头类型；不给则自动选 */
+  /** 可选：指定目录接头类型；不给则自动选，目录里没有就按实际方向生成自定义接头 */
   fitting: FittingTypeIdSchema.optional(),
 });
 export const GraphSegmentSchema = z.object({
@@ -83,7 +83,6 @@ export function graphToAssembly(input: GraphInput): GraphToAssemblyResult {
   }
 
   const nodes: AssemblyInput["nodes"] = [];
-  const chosen = new Map<string, { fitting: FittingTypeId; rotation: Vec3 }>();
   for (const n of g.nodes) {
     const dirs = wants.get(n.id) ?? [];
     if (dirs.length === 0) {
@@ -102,11 +101,16 @@ export function graphToAssembly(input: GraphInput): GraphToAssemblyResult {
       }
     }
     if (!pick) {
-      problems.push(`节点 ${n.id} 需要的端口方向 ${JSON.stringify(dirs.map((d) => d.map((v) => +v.toFixed(2))))} 没有现成接头能满足（只支持 90° 整数倍的方向）`);
+      // 目录里没有：按实际方向做一个自定义接头（世界方向即本地端口，旋转为 0）
+      const minAngle = Math.min(...portAngles(dirs));
+      if (dirs.length > 1 && minAngle < MIN_PORT_ANGLE_DEG) {
+        problems.push(`节点 ${n.id} 有两根管夹角只有 ${minAngle}°（至少 ${MIN_PORT_ANGLE_DEG}°），承口会挤在一起，请调整布局`);
+        continue;
+      }
+      nodes.push({ id: n.id, fitting: "custom", ports: dirs.map((d) => d.map((v) => +v.toFixed(6)) as Vec3), position: n.position, rotation: [0, 0, 0] });
       continue;
     }
     if (n.fitting && pick.fitting !== n.fitting) problems.push(`节点 ${n.id} 指定的 ${n.fitting} 不匹配，已改为 ${pick.fitting}`);
-    chosen.set(n.id, pick);
     nodes.push({ id: n.id, fitting: pick.fitting, position: n.position, rotation: pick.rotation });
   }
 

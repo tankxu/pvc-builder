@@ -7,9 +7,9 @@ import { toast } from "./ui.tsx";
 
 export function BomPanel({ assembly, bom }: { assembly: Assembly; bom: Bom }) {
   const [busy, setBusy] = useState<string | null>(null);
-  const dl = async (type: Bom["fittings"][number]["type"], file: string) => {
-    setBusy(type);
-    try { downloadBytes(file, await fittingStl(assembly, type), "model/stl"); }
+  const dl = async (f: Bom["fittings"][number]) => {
+    setBusy(f.key);
+    try { downloadBytes(f.file, await fittingStl(assembly, f.key, f.ports), "model/stl"); }
     catch (e) { toast((e as Error).message, "error"); }
     finally { setBusy(null); }
   };
@@ -45,20 +45,20 @@ export function BomPanel({ assembly, bom }: { assembly: Assembly; bom: Bom }) {
       {bom.fittings.length === 0 ? <p className="hint">还没有接头。</p> : (
         <ul className="fit-list">
           {bom.fittings.map((f) => (
-            <li key={f.type}>
+            <li key={f.key}>
               <div className="fit-main">
                 <div className="fit-title">{f.label} <span className="dim">× {f.qty}</span></div>
-                <div className="dim">承口 Ø{f.dims.boreDiameter} · 深 {f.dims.socketDepth} · 外 Ø{f.dims.outerDiameter}</div>
+                <div className="dim">承口 Ø{f.dims.boreDiameter} · 深 {f.dims.socketDepth} · 外 Ø{f.dims.outerDiameter}{f.type === "custom" ? ` · 节点 ${f.nodes.join(", ")}` : ""}</div>
               </div>
-              <button type="button" className="btn sm" disabled={busy !== null} onClick={() => void dl(f.type, f.file)}>
-                {busy === f.type ? <span className="spinner" /> : <IDownload />} STL
+              <button type="button" className="btn sm" disabled={busy !== null} onClick={() => void dl(f)}>
+                {busy === f.key ? <span className="spinner" /> : <IDownload />} STL
               </button>
             </li>
           ))}
         </ul>
       )}
       {bom.fittings.length > 1 && (
-        <button type="button" className="btn block" disabled={busy !== null} onClick={async () => { for (const f of bom.fittings) await dl(f.type, f.file); }}>
+        <button type="button" className="btn block" disabled={busy !== null} onClick={async () => { for (const f of bom.fittings) await dl(f); }}>
           <IDownload /> 下载全部接头 STL
         </button>
       )}

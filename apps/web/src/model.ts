@@ -3,6 +3,8 @@ import {
   AssemblySchema,
   FITTING_TYPES,
   computeFittingDims,
+  customKey,
+  nodePorts,
   PipeLibrary,
   worldPorts,
   add,
@@ -143,10 +145,15 @@ export function setPipe(a: Assembly, pipe: string): Assembly {
   return { ...a, pipe };
 }
 
-export function fittingDims(a: Assembly, type: FittingTypeId) {
-  return computeFittingDims(pipes.get(a.pipe), type, a.fitting);
+/** 接头尺寸：传目录类型或端口方向数组 */
+export function fittingDims(a: Assembly, spec: FittingTypeId | readonly Vec3[]) {
+  return computeFittingDims(pipes.get(a.pipe), spec, a.fitting);
 }
-
-export function fittingKey(a: Assembly, type: FittingTypeId): string {
-  return `${type}|${a.pipe}|${JSON.stringify(a.fitting)}`;
+/** 节点对应的接头几何 key（目录 id 或自定义签名）+ 端口 */
+export function nodeSpec(n: AssemblyNode): { key: string; ports: readonly Vec3[] } {
+  const ports = nodePorts(n);
+  return { key: n.fitting === "custom" ? customKey(ports) : n.fitting, ports };
+}
+export function fittingKey(a: Assembly, key: string): string {
+  return `${key}|${a.pipe}|${JSON.stringify(a.fitting)}`;
 }

@@ -16,6 +16,48 @@ export const FITTING_TYPES = {
 } as const;
 export type FittingTypeId = keyof typeof FITTING_TYPES;
 export const FittingTypeIdSchema = z.enum(Object.keys(FITTING_TYPES) as [FittingTypeId, ...FittingTypeId[]]);
+/** 节点上的接头：目录里的类型，或按实际管方向定制的 "custom"（端口方向任意，3D 打印什么角度都行） */
+export const FittingRefSchema = z.union([FittingTypeIdSchema, z.literal("custom")]);
+export type FittingRef = z.infer<typeof FittingRefSchema>;
+
+/** 两个端口之间允许的最小夹角：再小承口孔就要挤到一起，接头会拉得很长 */
+export const MIN_PORT_ANGLE_DEG = 15;
+
+const q = (v: number) => Math.round(v * 100) / 100;
+/** 自定义接头的几何签名：端口方向量化、排序后拼成的 key，用于 BOM 归并和 STL 文件名 */
+export function portsSignature(ports: readonly Vec3[]): string {
+  return ports
+    .map((p) => p.map(q))
+    .map((p) => p.join(","))
+    .sort()
+    .join("|");
+}
+export function customKey(ports: readonly Vec3[]): string {
+  const sig = portsSignature(ports);
+  let h = 2166136261;
+  for (let i = 0; i < sig.length; i++) { h ^= sig.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return `custom-${ports.length}p-${h.toString(16).padStart(8, "0")}`;
+}
+/** 端口两两夹角（度），用于说明和校验 */
+export function portAngles(ports: readonly Vec3[]): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < ports.length; i++)
+    for (let j = i + 1; j < ports.length; j++) {
+      const cos = Math.max(-1, Math.min(1, ports[i][0] * ports[j][0] + ports[i][1] * ports[j][1] + ports[i][2] * ports[j][2]));
+      out.push(Math.round((Math.acos(cos) * 180) / Math.PI));
+    }
+  return out;
+}
+export function customLabel(ports: readonly Vec3[]): string {
+  const angles = portAngles(ports);
+  const uniq = [...new Set(angles)].sort((a, b) => a - b);
+  return `自定义 ${ports.length} 口接头（${uniq.map((a) => `${a}°`).join("/")}）`;
+}
+/** 取接头的本地端口方向 */
+export function portsOf(fitting: FittingRef, custom?: readonly Vec3[] | null): readonly Vec3[] {
+  if (fitting === "custom") return custom ?? [];
+  return FITTING_TYPES[fitting].ports;
+}
 
 export const FittingStyleSchema = z.enum(["round", "angular", "ribbed"]);
 export type FittingStyle = z.infer<typeof FittingStyleSchema>;
@@ -63,7 +105,7 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
  * 计算接头几何尺寸。stop 要保证各承口孔互不相交：
  * 相邻两孔夹角 θ 时，孔底至少离中心 r_i / tan(θ/2) 再留余量。
  */
-export function computeFittingDims(pipe: PipeSpec, type: FittingTypeId, opts: FittingOptions): FittingDims {
+export function computeFittingDims(pipe: PipeSpec, typeOrPorts: FittingTypeId | readonly Vec3[], opts: FittingOptions): FittingDims {
   const boreDiameter = r2(maxOuterDiameter(pipe) + opts.clearance);
   const outerDiameter = r2(boreDiameter + 2 * opts.wall);
   const socketDepth = r2(opts.socketDepth ?? Math.max(20, 1.2 * pipe.od));
@@ -71,7 +113,7 @@ export function computeFittingDims(pipe: PipeSpec, type: FittingTypeId, opts: Fi
   const ri = boreDiameter / 2;
   const ro = outerDiameter / 2;
   let stop = ro + 2;
-  const ports = FITTING_TYPES[type].ports;
+  const ports = typeof typeOrPorts === "string" ? FITTING_TYPES[typeOrPorts].ports : typeOrPorts;
   for (let i = 0; i < ports.length; i++) {
     for (let j = i + 1; j < ports.length; j++) {
       const cos = Math.max(-1, Math.min(1, ports[i][0] * ports[j][0] + ports[i][1] * ports[j][1] + ports[i][2] * ports[j][2]));
@@ -84,6 +126,6 @@ export function computeFittingDims(pipe: PipeSpec, type: FittingTypeId, opts: Fi
   return { boreDiameter, outerDiameter, socketDepth, passageDiameter, stop, portLength: r2(stop + socketDepth) };
 }
 
-export function fittingLabel(type: FittingTypeId): string {
-  return FITTING_TYPES[type].label;
+export function fittingLabel(type: FittingRef, custom?: readonly Vec3[] | null): string {
+  return type === "custom" ? customLabel(custom ?? []) : FITTING_TYPES[type].label;
 }

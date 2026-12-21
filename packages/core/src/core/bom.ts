@@ -1,4 +1,5 @@
-import { computeFittingDims, fittingLabel, type FittingDims, type FittingTypeId } from "./fittings.js";
+import { computeFittingDims, customKey, fittingLabel, portAngles, type FittingDims, type FittingRef, type Vec3 } from "./fittings.js";
+import { nodePorts } from "./assembly.js";
 import { PipeLibrary, type PipeSpec } from "./pipes.js";
 import type { ResolvedAssembly } from "./assembly.js";
 
@@ -8,7 +9,13 @@ export interface CutGroup {
   segments: string[];
 }
 export interface FittingLine {
-  type: FittingTypeId;
+  /** 归并键：目录类型 id，或自定义接头的几何签名 key */
+  key: string;
+  type: FittingRef;
+  /** 本地端口方向（生成几何用） */
+  ports: Vec3[];
+  /** 端口两两夹角（度） */
+  angles: number[];
   label: string;
   qty: number;
   nodes: string[];
@@ -44,8 +51,8 @@ export interface BomOptions {
   roundTo?: number;
 }
 
-export function fittingFileName(pipe: PipeSpec, type: FittingTypeId, style: string): string {
-  return `${type}_${pipe.id}_${style}.stl`.replace(/[\/"]/g, "-");
+export function fittingFileName(pipe: PipeSpec, key: string, style: string): string {
+  return `${key}_${pipe.id}_${style}.stl`.replace(/[\/"]/g, "-");
 }
 
 /** 首次适应递减装箱：把切割长度塞进整根管 */
@@ -93,21 +100,26 @@ export function buildBom(resolved: ResolvedAssembly, pipes: PipeLibrary = new Pi
   const allLengths = cuts.flatMap((c) => Array<number>(c.qty).fill(c.length));
   const totalCutLength = allLengths.reduce((s, x) => s + x, 0);
 
-  const fitMap = new Map<FittingTypeId, FittingLine>();
+  const fitMap = new Map<string, FittingLine>();
   for (const n of asm.nodes) {
+    const ports = [...nodePorts(n)] as Vec3[];
+    const key = n.fitting === "custom" ? customKey(ports) : n.fitting;
     const line =
-      fitMap.get(n.fitting) ??
+      fitMap.get(key) ??
       {
+        key,
         type: n.fitting,
-        label: fittingLabel(n.fitting),
+        ports,
+        angles: portAngles(ports),
+        label: fittingLabel(n.fitting, ports),
         qty: 0,
         nodes: [],
-        dims: computeFittingDims(pipe, n.fitting, asm.fitting),
-        file: fittingFileName(pipe, n.fitting, asm.fitting.style),
+        dims: computeFittingDims(pipe, ports, asm.fitting),
+        file: fittingFileName(pipe, key, asm.fitting.style),
       };
     line.qty++;
     line.nodes.push(n.id);
-    fitMap.set(n.fitting, line);
+    fitMap.set(key, line);
   }
 
   return {
@@ -140,7 +152,7 @@ export function formatBom(bom: Bom): string {
   lines.push("| 接头 | 数量 | 承口孔径 | 承口深度 | 中心到管端 | STL |");
   lines.push("|---|---:|---:|---:|---:|---|");
   for (const f of bom.fittings)
-    lines.push(`| ${f.label} (${f.type}) | ${f.qty} | Ø${f.dims.boreDiameter} | ${f.dims.socketDepth} | ${f.dims.stop} | ${f.file} |`);
+    lines.push(`| ${f.label} (${f.key}) | ${f.qty} | Ø${f.dims.boreDiameter} | ${f.dims.socketDepth} | ${f.dims.stop} | ${f.file} |`);
   if (bom.warnings.length) {
     lines.push("");
     lines.push("## 警告");

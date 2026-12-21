@@ -1,18 +1,18 @@
 /** manifold → three.js 几何，按接头参数缓存；STL 下载 */
 import * as THREE from "three";
 import { generateFitting, manifoldToStl } from "@pvc/core/cad";
-import type { Assembly, FittingTypeId } from "@pvc/core";
+import type { Assembly, Vec3 } from "@pvc/core";
 import { fittingKey, pipes } from "./model.ts";
 
 const geomCache = new Map<string, Promise<THREE.BufferGeometry>>();
 const stlCache = new Map<string, Promise<Uint8Array>>();
 
-export function fittingGeometry(a: Assembly, type: FittingTypeId): Promise<THREE.BufferGeometry> {
-  const key = fittingKey(a, type);
+export function fittingGeometry(a: Assembly, specKey: string, ports: readonly Vec3[]): Promise<THREE.BufferGeometry> {
+  const key = fittingKey(a, specKey);
   let p = geomCache.get(key);
   if (!p) {
     p = (async () => {
-      const g = await generateFitting(pipes.get(a.pipe), type, a.fitting);
+      const g = await generateFitting(pipes.get(a.pipe), ports, a.fitting);
       const mesh = g.manifold.getMesh();
       const np = mesh.numProp;
       const pos = new Float32Array((mesh.vertProperties.length / np) * 3);
@@ -35,9 +35,9 @@ export function fittingGeometry(a: Assembly, type: FittingTypeId): Promise<THREE
   return p;
 }
 
-export async function fittingStl(a: Assembly, type: FittingTypeId): Promise<Uint8Array> {
-  const key = fittingKey(a, type);
-  if (!stlCache.has(key)) await fittingGeometry(a, type);
+export async function fittingStl(a: Assembly, specKey: string, ports: readonly Vec3[]): Promise<Uint8Array> {
+  const key = fittingKey(a, specKey);
+  if (!stlCache.has(key)) await fittingGeometry(a, specKey, ports);
   return stlCache.get(key)!;
 }
 

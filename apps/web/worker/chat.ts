@@ -5,7 +5,7 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { FITTING_TYPES, PipeLibrary, buildBom, resolveAssembly, type Assembly } from "@pvc/core";
+import { FITTING_TYPES, MIN_PORT_ANGLE_DEG, PipeLibrary, buildBom, resolveAssembly, type Assembly } from "@pvc/core";
 import { graphToAssembly } from "@pvc/core/ai";
 import type { Env } from "./env.js";
 import { HttpError } from "./util.js";
@@ -71,7 +71,7 @@ const PLAN_TOOL: Anthropic.Tool = {
       },
       segments: {
         type: "array",
-        description: "每根管一条，连接两个节点；管必须与 X、Y 或 Z 轴平行",
+        description: "每根管一条，连接两个节点；方向任意（斜管也可以）",
         items: {
           type: "object",
           properties: { from: { type: "string" }, to: { type: "string" } },
@@ -91,14 +91,15 @@ function stableSystem(pipeId: string): string {
   const fittings = Object.entries(FITTING_TYPES).map(([id, f]) => `${id}（${f.label}，${f.ports.length} 口）`).join("、");
   return `你是 PVC Builder 里的结构设计助手。用户用标准 PVC 管和 3D 打印接头搭结构（支架、桌子、框架、吸水台等）。你和用户多轮对话：需求不清就先问一两个关键问题；需求清楚就直接调用 propose_plan 给出方案；用户要改尺寸、加层、加撑时，基于「当前方案」提交完整的新方案。用户可能上传草图、照片或 PDF，请从中读取尺寸、形状和连接关系，看不清的地方明确说出你的假设。
 
-方案是「节点 + 连线」图：节点是接头中心点，连线是管。程序会根据每个节点的连线方向自动选择接头（${fittings}）并计算管的切割长度。
+方案是「节点 + 连线」图：节点是接头中心点，连线是管。程序会根据每个节点上各根管的方向自动生成接头：方向正好是 90° 组合时用标准件（${fittings}），否则按实际角度生成一个自定义接头——用户有 3D 打印机，任何角度、任何口数（≤8）的接头都能打印。所以管可以朝任意方向走：斜撑、人字屋顶、三角桁架、放射状支架都可以直接做，不必迁就直角。
 
-硬性规则：
-1. 坐标单位 mm，Z 轴向上，地面 z=0。所有管必须平行于 X、Y 或 Z 轴（接头只有 90° 口），相连的两个节点必须有两个坐标相同。
-2. 一个节点最多 5 根管，方向互相垂直或对穿；不能有两根管从同一节点朝同一方向。
-3. 结构要能站稳：落地的腿底部用一个节点收口（自动成为堵头/脚），台面要有四周框架，高度超过 600 mm 要加横撑。
+规则：
+1. 坐标单位 mm，Z 轴向上，地面 z=0。
+2. 同一节点上两根管的夹角至少 ${MIN_PORT_ANGLE_DEG}°，否则承口会挤在一起；一个节点最多 8 根管。
+3. 结构要能站稳、够刚：落地的腿底部用一个节点收口（自动成为堵头/脚），大跨度加横撑或斜撑（三角形比矩形稳），台面要有四周框架。
 4. 相连节点间距至少 ${Math.round(p.od * 4)} mm，否则管太短插不进两个承口。
 5. 用户没说的尺寸自己定合理值并写进 notes。多个零件都要连成一体。
+6. 简单优先：能用直角解决的地方用直角（标准件更省打印时间），确实需要斜向时大胆用斜管。
 
 回复用中文，简洁。调用工具前后不必复述整个方案，说清改了什么、关键尺寸和注意事项即可。
 
@@ -107,7 +108,7 @@ function stableSystem(pipeId: string): string {
 
 function assemblyContext(asm: Assembly | null): string {
   if (!asm || asm.nodes.length === 0) return "当前画布是空的。";
-  const nodes = asm.nodes.map((n) => `${n.id}(${n.position.map((v) => Math.round(v)).join(",")}) ${n.fitting}`).join("; ");
+  const nodes = asm.nodes.map((n) => `${n.id}(${n.position.map((v) => Math.round(v)).join(",")}) ${n.fitting === "custom" ? `custom${n.ports?.length ?? 0}` : n.fitting}`).join("; ");
   const segs = asm.segments
     .map((s) => `${"node" in s.from ? s.from.node : `free(${s.from.free.map(Math.round)})`}→${"node" in s.to ? s.to.node : `free(${s.to.free.map(Math.round)})`}`)
     .join("; ");
