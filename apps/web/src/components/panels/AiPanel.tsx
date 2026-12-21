@@ -4,14 +4,23 @@ import { chatStream, type ChatContent, type ChatEvent, type ChatMessage, type Us
 import { MAX_ATTACHMENTS, prepareAttachment, type PendingAttachment } from "../../attachments.ts";
 import type { Selection } from "../../App.tsx";
 import { Panel, toast } from "../ui.tsx";
-import { IPlus, IStop, ISparkles, IUpload } from "../icons.tsx";
+import { Markdown } from "../Markdown.tsx";
+import { IBrain, ICheck, IMessage, IPaperclip, ISend, IShield, ISparkles, IStop, IWand, IAlert } from "../icons.tsx";
 
-/** 本地展示用的消息：在服务端格式上加预览图和方案卡片 */
+/* ---------- 活动时间线 ---------- */
+type StepKind = "thinking" | "plan" | "validate" | "reply";
+interface Step { id: string; kind: StepKind; title: string; detail?: string; status: "running" | "done" | "warn"; body?: string; startedAt: number; endedAt?: number }
+const STEP_ICON: Record<StepKind, (p: React.SVGProps<SVGSVGElement>) => React.JSX.Element> = { thinking: IBrain, plan: IWand, validate: IShield, reply: IMessage };
+const fmtDur = (s: Step) => { const ms = (s.endedAt ?? Date.now()) - s.startedAt; return ms < 1000 ? "" : `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`; };
+
+/** 本地展示用的消息：在服务端格式上加预览图、方案卡片、过程 */
 interface UiMessage extends ChatMessage {
   id: string;
   previews?: string[];
   plan?: { name: string; nodes: number; segments: number; totalCutLength: number; sticks: number; problems: string[] };
+  steps?: Step[];
   usage?: number;
+  elapsedMs?: number;
 }
 
 const EXAMPLES = [
@@ -20,9 +29,8 @@ const EXAMPLES = [
   "1.5 m 长、70 cm 宽、80 cm 高的吸水台框架，台面能铺板，中间加横撑",
 ];
 const MAX_HISTORY = 30;
-
 const storageKey = (projectId: string | null) => `pvc-builder:chat:${projectId ?? "draft"}`;
-/** 发给服务端时去掉图片 base64 以外的本地字段，并限制历史长度；老消息里的图片只保留文字占位，省 token */
+
 function toWire(msgs: UiMessage[]): ChatMessage[] {
   const recent = msgs.slice(-MAX_HISTORY);
   return recent.map((m, i) => ({
@@ -31,8 +39,26 @@ function toWire(msgs: UiMessage[]): ChatMessage[] {
   }));
 }
 function stripForStorage(msgs: UiMessage[]): UiMessage[] {
-  // localStorage 放不下大图：存储时丢掉附件数据，只留预览缩略图（预览本身也是 JPEG，截断到 20 条）
-  return msgs.slice(-20).map((m) => ({ ...m, content: m.content.map((c) => (c.type === "text" ? c : { ...c, data: "" })) }));
+  return msgs.slice(-20).map((m) => ({ ...m, content: m.content.map((c) => (c.type === "text" ? c : { ...c, data: "" })), steps: m.steps?.map((s) => ({ ...s, body: s.body?.slice(-1500) })) }));
+}
+
+function demoMessages(): UiMessage[] {
+  const t = Date.now() - 60000;
+  return [
+    { id: "d1", role: "user", content: [{ type: "text", text: "做一个 1.2 m 长、60 cm 宽、75 cm 高的工作台，下面加一层离地 20 cm 的置物架" }] },
+    {
+      id: "d2", role: "assistant",
+      content: [{ type: "text", text: "做好了，**双层工作台**：四条腿落在 1200×600 的四角，台面框架在 750 高，置物架在 200 高并兼作腿间横撑。\n\n- **横梁**：两层长边中点各加一根，减小 1.2 m 的跨度\n- **用料**：16 个接头、22 根管，切割总长 10.7 m，买 3 根 4 m 管\n- **提醒**：1/2\" 管偏细，建议承重 30 kg 以内；要更结实可换 3/4\"\n\n想调高度或加一层，直接说数字。" }],
+      plan: { name: "双层工作台", nodes: 16, segments: 22, totalCutLength: 10674, sticks: 3, problems: [] },
+      steps: [
+        { id: "s1", kind: "thinking", title: "思考布局", detail: "四腿 + 双层框架，长边加中梁", status: "done", startedAt: t, endedAt: t + 6200, body: "I'm settling on a 1200 x 600 footprint at 750 high, with the top frame at 750, a shelf frame at 200, and legs at the corners. Since the height exceeds the 600 depth, I'm adding a middle cross member at x=600 on both frames to brace the long span…" },
+        { id: "s2", kind: "plan", title: "生成方案", detail: "16 节点 · 22 管", status: "done", startedAt: t + 6200, endedAt: t + 11800 },
+        { id: "s3", kind: "validate", title: "选接头并校验", detail: "通过 · 已应用到画布", status: "done", startedAt: t + 11800, endedAt: t + 12100 },
+        { id: "s4", kind: "reply", title: "撰写回复", status: "done", startedAt: t + 12100, endedAt: t + 18900 },
+      ],
+      usage: 3726, elapsedMs: 18900,
+    },
+  ];
 }
 
 export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, projectId, onRequireLogin, onClose }: {
@@ -40,56 +66,64 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, project
   user: User | null; aiEnabled: boolean; projectId: string | null; onRequireLogin: () => void; onClose: () => void;
 }) {
   const [messages, setMessages] = useState<UiMessage[]>(() => {
+    if (new URLSearchParams(location.search).get("demo") === "chat") return demoMessages();
     try { return JSON.parse(localStorage.getItem(storageKey(projectId)) ?? "[]") as UiMessage[]; } catch { return []; }
   });
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<PendingAttachment[]>([]);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
   const [liveText, setLiveText] = useState("");
-  const [thinking, setThinking] = useState("");
-  const [showThinking, setShowThinking] = useState(false);
-  const [progress, setProgress] = useState<{ nodes: number; segments: number } | null>(null);
-  const [issues, setIssues] = useState<string[]>([]);
+  const [steps, setSteps] = useState<Step[]>([]);
   const [drag, setDrag] = useState(false);
+  const [, tick] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
   const livePlanRef = useRef<UiMessage["plan"] | null>(null);
+  const stepsRef = useRef<Step[]>([]);
+  const startRef = useRef(0);
 
   useEffect(() => { try { localStorage.setItem(storageKey(projectId), JSON.stringify(stripForStorage(messages))); } catch { /* ignore */ } }, [messages, projectId]);
-  useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" }); }, [messages, liveText, status, issues]);
+  useEffect(() => { logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" }); }, [messages, liveText, steps]);
+  useEffect(() => { if (!busy) return; const id = setInterval(() => tick((n) => n + 1), 500); return () => clearInterval(id); }, [busy]);
+  useEffect(() => { const el = taRef.current; if (!el) return; el.style.height = "auto"; el.style.height = `${Math.min(160, el.scrollHeight)}px`; }, [draft]);
+
+  /* --- 步骤状态机 --- */
+  const commitSteps = () => { stepsRef.current = [...stepsRef.current]; setSteps(stepsRef.current); };
+  const finishRunning = (except?: StepKind) => {
+    for (const s of stepsRef.current) if (s.status === "running" && s.kind !== except) { s.status = "done"; s.endedAt = Date.now(); }
+  };
+  const ensureStep = (kind: StepKind, title: string): Step => {
+    const last = stepsRef.current[stepsRef.current.length - 1];
+    if (last && last.kind === kind && last.status === "running") return last;
+    finishRunning();
+    const s: Step = { id: crypto.randomUUID(), kind, title, status: "running", startedAt: Date.now() };
+    stepsRef.current.push(s);
+    return s;
+  };
+  const onEvent = (e: ChatEvent) => {
+    if (e.type === "thinking") { const s = ensureStep("thinking", "思考"); s.body = ((s.body ?? "") + e.delta).slice(-8000); }
+    else if (e.type === "progress") { const s = ensureStep("plan", "生成方案"); s.detail = `${e.nodes} 节点 · ${e.segments} 管`; }
+    else if (e.type === "status") { if (e.message.includes("校验")) ensureStep("validate", "选接头并校验"); else if (e.message.includes("确认")) { finishRunning(); } }
+    else if (e.type === "issues") { const s = ensureStep("validate", "选接头并校验"); s.status = "warn"; s.detail = `发现 ${e.issues.length} 个问题，交回修正`; s.body = e.issues.join("\n"); s.endedAt = Date.now(); }
+    else if (e.type === "plan") {
+      const s = ensureStep("validate", "选接头并校验"); s.status = "done"; s.endedAt = Date.now();
+      s.detail = e.problems.length ? `已应用 · ${e.problems.length} 条提醒` : "通过 · 已应用到画布";
+      onChange(e.assembly); onSelect(null);
+      livePlanRef.current = { name: e.assembly.name, ...e.summary, problems: e.problems };
+      toast(`已应用「${e.assembly.name}」：${e.summary.nodes} 个接头、${e.summary.segments} 根管`, "success");
+    } else if (e.type === "text") { ensureStep("reply", "撰写回复"); setLiveText((t) => t + e.delta); }
+    commitSteps();
+  };
 
   const addFiles = useCallback(async (files: FileList | File[]) => {
     const list = [...files].slice(0, MAX_ATTACHMENTS - pending.length);
     if (list.length < files.length) toast(`最多 ${MAX_ATTACHMENTS} 个附件`, "error");
-    for (const f of list) {
-      try { setPending((p) => [...p, ...[]]); const a = await prepareAttachment(f); setPending((p) => [...p, a]); }
-      catch (e) { toast((e as Error).message, "error"); }
-    }
+    for (const f of list) { try { setPending((p) => [...p, await prepareAttachment(f)]); } catch (e) { toast((e as Error).message, "error"); } }
   }, [pending.length]);
-
-  const onPaste = (e: ClipboardEvent) => {
-    const files = [...e.clipboardData.files];
-    if (files.length) { e.preventDefault(); void addFiles(files); }
-  };
+  const onPaste = (e: ClipboardEvent) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); void addFiles(files); } };
   const onDrop = (e: DragEvent) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) void addFiles(e.dataTransfer.files); };
-
-  const onEvent = (e: ChatEvent) => {
-    if (e.type === "status") setStatus(e.message);
-    else if (e.type === "thinking") { setThinking((t) => (t + e.delta).slice(-6000)); setStatus((s) => s ?? "正在思考…"); }
-    else if (e.type === "text") { setLiveText((t) => t + e.delta); setStatus(null); }
-    else if (e.type === "progress") { setProgress({ nodes: e.nodes, segments: e.segments }); setStatus("正在生成方案…"); }
-    else if (e.type === "issues") setIssues(e.issues);
-    else if (e.type === "plan") {
-      onChange(e.assembly);
-      onSelect(null);
-      livePlanRef.current = { name: e.assembly.name, ...e.summary, problems: e.problems };
-      setIssues([]);
-      setProgress(null);
-      toast(`已应用「${e.assembly.name}」：${e.summary.nodes} 个接头、${e.summary.segments} 根管`, "success");
-    }
-  };
 
   const send = async () => {
     if (!user) return onRequireLogin();
@@ -99,49 +133,39 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, project
     const userMsg: UiMessage = { id: crypto.randomUUID(), role: "user", content, previews: pending.filter((p) => p.previewUrl).map((p) => p.previewUrl!) };
     const next = [...messages, userMsg];
     setMessages(next);
-    setDraft(""); setPending([]); setBusy(true); setLiveText(""); setThinking(""); setProgress(null); setIssues([]); setStatus("连接中…");
-    livePlanRef.current = null;
+    setDraft(""); setPending([]); setBusy(true); setLiveText("");
+    stepsRef.current = []; setSteps([]); livePlanRef.current = null; startRef.current = Date.now();
     const ac = new AbortController();
     abortRef.current = ac;
     try {
       const done = await chatStream({ messages: toWire(next), pipe: assembly.pipe, style: assembly.fitting.style, assembly }, onEvent, ac.signal);
-      const reply: UiMessage = {
+      finishRunning(); commitSteps();
+      setMessages((m) => [...m, {
         id: crypto.randomUUID(), role: "assistant",
         content: [{ type: "text", text: done.text.trim() || (livePlanRef.current ? "方案已应用到画布。" : "（没有文字回复）") }],
-        plan: livePlanRef.current ?? undefined,
-        usage: done.usage.input + done.usage.output,
-      };
-      setMessages((m) => [...m, reply]);
+        plan: livePlanRef.current ?? undefined, steps: stepsRef.current, usage: done.usage.input + done.usage.output, elapsedMs: Date.now() - startRef.current,
+      }]);
     } catch (e) {
-      if (ac.signal.aborted) {
-        if (liveText) setMessages((m) => [...m, { id: crypto.randomUUID(), role: "assistant", content: [{ type: "text", text: liveText + "\n（已中断）" }] }]);
-      } else {
-        toast((e as Error).message, "error");
-        setMessages((m) => [...m, { id: crypto.randomUUID(), role: "assistant", content: [{ type: "text", text: `出错了：${(e as Error).message}` }] }]);
-      }
+      finishRunning(); commitSteps();
+      const text = ac.signal.aborted ? (liveText ? `${liveText}\n\n_（已中断）_` : "_（已中断）_") : `出错了：${(e as Error).message}`;
+      if (!ac.signal.aborted) toast((e as Error).message, "error");
+      setMessages((m) => [...m, { id: crypto.randomUUID(), role: "assistant", content: [{ type: "text", text }], plan: livePlanRef.current ?? undefined, steps: stepsRef.current, elapsedMs: Date.now() - startRef.current }]);
     } finally {
-      setBusy(false); setStatus(null); setLiveText(""); setThinking(""); setProgress(null); abortRef.current = null;
+      setBusy(false); setLiveText(""); setSteps([]); abortRef.current = null;
     }
   };
-
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
-  };
-  const reset = () => { setMessages([]); toast("已开始新对话"); };
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } };
+  const canSend = aiEnabled && (draft.trim().length > 0 || pending.length > 0);
 
   return (
-    <Panel
-      title={<>AI 自动搭 {!aiEnabled && <span className="badge">未启用</span>}</>}
-      onClose={onClose}
-      className="chat-panel"
-    >
+    <Panel title={<>AI 自动搭 {!aiEnabled && <span className="badge">未启用</span>}</>} onClose={onClose} className="chat-panel">
       <div className="chat">
         <div className="chat-log" ref={logRef}>
           {messages.length === 0 && !busy && (
             <div className="empty tall">
               <ISparkles />
               <p><b>描述你要搭的东西</b>，或拍张草图、丢个 PDF。</p>
-              <p className="hint">Claude 会给出节点和管的布局，程序自动选接头、算切割长度并校验；之后可以继续说「高度改 90」「再加一层」。</p>
+              <p className="hint">Claude 给出节点和管的布局，程序自动选接头、算切割长度并校验；之后可以继续说「高度改 90」「再加一层」。</p>
               <div className="chips" style={{ justifyContent: "center" }}>
                 {EXAMPLES.map((x) => <button key={x} type="button" className="chip" onClick={() => setDraft(x)}>{x.slice(0, 16)}…</button>)}
               </div>
@@ -150,30 +174,19 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, project
           {messages.map((m) => (
             <div key={m.id} className={`msg ${m.role}`}>
               {m.previews && m.previews.length > 0 && <div className="attach-row">{m.previews.map((u, i) => <img key={i} src={u} alt="" />)}</div>}
-              {m.content.filter((c) => c.type === "document").map((c, i) => <span key={i} className="attach-doc">📄 {c.name ?? "PDF"}</span>)}
-              {m.content.filter((c) => c.type === "text").map((c, i) => <div key={i} className="bubble">{(c as { text: string }).text}</div>)}
-              {m.plan && (
-                <div className="plan-card">
-                  <b>已应用「{m.plan.name}」</b> · {m.plan.nodes} 接头 · {m.plan.segments} 管 · {(m.plan.totalCutLength / 1000).toFixed(2)} m · {m.plan.sticks} 根整管
-                  {m.plan.problems.length > 0 && <div className="dim">提醒：{m.plan.problems.join("；")}</div>}
-                </div>
-              )}
-              {m.usage && <span className="meta">{m.usage} tokens</span>}
+              {m.content.filter((c) => c.type === "document").map((c, i) => <span key={i} className="attach-doc"><IPaperclip /> {c.name ?? "PDF"}</span>)}
+              {m.role === "assistant" && m.steps && m.steps.length > 0 && <Timeline steps={m.steps} collapsed elapsedMs={m.elapsedMs} />}
+              {m.content.filter((c) => c.type === "text").map((c, i) => (
+                m.role === "user" ? <div key={i} className="bubble">{(c as { text: string }).text}</div> : <Markdown key={i} className="bubble" text={(c as { text: string }).text} />
+              ))}
+              {m.plan && <PlanCard plan={m.plan} />}
+              {m.usage && <span className="meta">{m.usage.toLocaleString()} tokens{m.elapsedMs ? ` · ${(m.elapsedMs / 1000).toFixed(0)} s` : ""}</span>}
             </div>
           ))}
           {busy && (
             <div className="msg assistant">
-              {(status || progress) && (
-                <div className="live-head"><span className="pulse" /> {status ?? "正在生成方案…"}{progress && <span className="dim"> · {progress.nodes} 节点 / {progress.segments} 管</span>}</div>
-              )}
-              {thinking && (
-                <>
-                  <button type="button" className="link" onClick={() => setShowThinking((v) => !v)}>{showThinking ? "收起思考过程" : "查看思考过程"}</button>
-                  {showThinking && <pre className="thinking">{thinking}</pre>}
-                </>
-              )}
-              {issues.length > 0 && <div className="callout warn"><b>校验发现问题，Claude 正在修正：</b>{issues.slice(0, 5).map((w, i) => <p key={i}>{w}</p>)}</div>}
-              {liveText && <div className="bubble">{liveText}<span className="caret" /></div>}
+              <Timeline steps={steps} />
+              {liveText && <Markdown className="bubble live" text={liveText} />}
             </div>
           )}
         </div>
@@ -182,34 +195,91 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, project
             <div className="pending">
               {pending.map((p) => (
                 <div key={p.id} className="thumb">
-                  {p.previewUrl ? <img src={p.previewUrl} alt={p.name} /> : <span className="attach-doc">📄 {p.name}</span>}
+                  {p.previewUrl ? <img src={p.previewUrl} alt={p.name} /> : <span className="attach-doc"><IPaperclip /> {p.name}</span>}
                   <button type="button" className="rm" aria-label="移除" onClick={() => setPending((xs) => xs.filter((x) => x.id !== p.id))}>×</button>
                 </div>
               ))}
             </div>
           )}
-          <textarea
-            rows={2}
-            placeholder={aiEnabled ? "描述需求，或粘贴/拖入图片… Enter 发送，Shift+Enter 换行" : "AI 未启用（未配置 API Key）"}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={onKey}
-            onPaste={onPaste}
-            disabled={busy || !aiEnabled}
-          />
-          <div className="composer-bar">
-            <button type="button" className="icon-btn" title="添加图片 / PDF" onClick={() => fileRef.current?.click()} disabled={busy || !aiEnabled}><IUpload /></button>
-            <input ref={fileRef} type="file" multiple accept="image/*,application/pdf,.txt,.md,.csv,.json" hidden onChange={(e) => { if (e.target.files) void addFiles(e.target.files); e.target.value = ""; }} />
-            {messages.length > 0 && <button type="button" className="link" disabled={busy} onClick={reset}>新对话</button>}
-            <span className="grow" />
-            {busy ? (
-              <button type="button" className="btn ghost sm" onClick={() => abortRef.current?.abort()}><IStop /> 停止</button>
-            ) : (
-              <button type="button" className="btn primary sm" disabled={!aiEnabled || (!draft.trim() && pending.length === 0)} onClick={() => void send()}>{user ? "发送" : "登录后发送"} <IPlus style={{ display: "none" }} /></button>
-            )}
+          <div className="composer-box">
+            <textarea
+              ref={taRef}
+              rows={1}
+              placeholder={aiEnabled ? "描述需求，或粘贴 / 拖入草图…" : "AI 未启用（未配置 API Key）"}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={onKey}
+              onPaste={onPaste}
+              disabled={busy || !aiEnabled}
+            />
+            <div className="composer-bar">
+              <button type="button" className="btn ghost sm" title="添加图片 / PDF / 文本" onClick={() => fileRef.current?.click()} disabled={busy || !aiEnabled}><IPaperclip /> 附件</button>
+              <input ref={fileRef} type="file" multiple accept="image/*,application/pdf,.txt,.md,.csv,.json" hidden onChange={(e) => { if (e.target.files) void addFiles(e.target.files); e.target.value = ""; }} />
+              {messages.length > 0 && !busy && <button type="button" className="btn ghost sm" onClick={() => { setMessages([]); toast("已开始新对话"); }}>新对话</button>}
+              <span className="grow" />
+              <span className="kbd-hint">Enter 发送 · Shift+Enter 换行</span>
+              {busy ? (
+                <button type="button" className="btn sm" onClick={() => abortRef.current?.abort()}><IStop /> 停止</button>
+              ) : (
+                <button type="button" className="btn primary sm" disabled={!canSend} onClick={() => void send()}><ISend /> {user ? "发送" : "登录后发送"}</button>
+              )}
+            </div>
           </div>
         </div>
       </div>
     </Panel>
+  );
+}
+
+function PlanCard({ plan }: { plan: NonNullable<UiMessage["plan"]> }) {
+  return (
+    <div className="plan-card">
+      <div className="plan-head"><IWand /> <b>已应用「{plan.name}」</b></div>
+      <div className="plan-stats">
+        <span><b>{plan.nodes}</b> 接头</span><span><b>{plan.segments}</b> 管</span><span><b>{(plan.totalCutLength / 1000).toFixed(2)}</b> m</span><span><b>{plan.sticks}</b> 根整管</span>
+      </div>
+      {plan.problems.length > 0 && <div className="plan-note">{plan.problems.join("；")}</div>}
+    </div>
+  );
+}
+
+function Timeline({ steps, collapsed = false, elapsedMs }: { steps: Step[]; collapsed?: boolean; elapsedMs?: number }) {
+  const [open, setOpen] = useState(!collapsed);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  if (steps.length === 0) return <div className="tl"><div className="tl-step running"><span className="tl-dot" /><div className="tl-main"><div className="tl-title">连接中…</div></div></div></div>;
+  const running = steps.find((s) => s.status === "running");
+  if (!open) {
+    const warn = steps.some((s) => s.status === "warn");
+    return (
+      <button type="button" className="tl-summary" onClick={() => setOpen(true)}>
+        {warn ? <IAlert /> : <ICheck />} {steps.length} 步{elapsedMs ? ` · ${(elapsedMs / 1000).toFixed(0)} s` : ""}{warn ? " · 有修正" : ""} <span className="dim">查看过程</span>
+      </button>
+    );
+  }
+  return (
+    <div className="tl">
+      {collapsed && <button type="button" className="tl-collapse" onClick={() => setOpen(false)}>收起过程</button>}
+      {steps.map((s) => {
+        const Icon = STEP_ICON[s.kind];
+        const canExpand = Boolean(s.body);
+        const isOpen = expanded[s.id] ?? (s.status === "running" && s.kind === "thinking" && false);
+        return (
+          <div key={s.id} className={`tl-step ${s.status}`}>
+            <span className="tl-dot">{s.status === "running" ? <span className="spinner" /> : s.status === "warn" ? <IAlert /> : <ICheck />}</span>
+            <div className="tl-main">
+              <button type="button" className={`tl-title ${canExpand ? "clickable" : ""}`} onClick={() => canExpand && setExpanded((x) => ({ ...x, [s.id]: !isOpen }))} disabled={!canExpand}>
+                <Icon /> {s.title}
+                {s.detail && <span className="tl-detail">{s.detail}</span>}
+                <span className="tl-time">{fmtDur(s)}</span>
+                {canExpand && <span className="tl-chev">{isOpen ? "▾" : "▸"}</span>}
+              </button>
+              {canExpand && isOpen && <pre className={`tl-body ${s.kind}`}>{s.body}</pre>}
+              {s.status === "running" && s.kind === "thinking" && s.body && !isOpen && <div className="tl-peek">{s.body.slice(-160)}</div>}
+            </div>
+          </div>
+        );
+      })}
+      {running === undefined && !collapsed && <div className="tl-step running"><span className="tl-dot"><span className="spinner" /></span><div className="tl-main"><div className="tl-title">等待 Claude…</div></div></div>}
+    </div>
   );
 }
