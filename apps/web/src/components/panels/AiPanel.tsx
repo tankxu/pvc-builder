@@ -217,11 +217,10 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, project
               <input ref={fileRef} type="file" multiple accept="image/*,application/pdf,.txt,.md,.csv,.json" hidden onChange={(e) => { if (e.target.files) void addFiles(e.target.files); e.target.value = ""; }} />
               {messages.length > 0 && !busy && <button type="button" className="btn ghost sm" onClick={() => { setMessages([]); toast("已开始新对话"); }}>新对话</button>}
               <span className="grow" />
-              <span className="kbd-hint">Enter 发送 · Shift+Enter 换行</span>
               {busy ? (
                 <button type="button" className="btn sm" onClick={() => abortRef.current?.abort()}><IStop /> 停止</button>
               ) : (
-                <button type="button" className="btn primary sm" disabled={!canSend} onClick={() => void send()}><ISend /> {user ? "发送" : "登录后发送"}</button>
+                <button type="button" className="btn primary sm" title="Enter 发送 · Shift+Enter 换行" disabled={!canSend} onClick={() => void send()}><ISend /> {user ? "发送" : "登录后发送"}</button>
               )}
             </div>
           </div>
