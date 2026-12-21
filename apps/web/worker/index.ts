@@ -3,6 +3,7 @@ import type { Env } from "./env.js";
 import { HttpError, json, now, readJson } from "./util.js";
 import { clearCookie, currentUser, logout, requestCode, requireUser, sessionCookie, verifyCode } from "./auth.js";
 import { assertPlanEnabled, planWithClaudeStream, summarize, type PlanEvent } from "./plan.js";
+import { ChatRequestSchema, chatStream, type ChatEvent } from "./chat.js";
 
 const pipes = new PipeLibrary();
 const MAX_ASSEMBLY_BYTES = 512 * 1024;
@@ -131,6 +132,50 @@ route("POST", "/api/plan", async (req, env, _p, ctx) => {
   return new Response(readable, {
     headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" },
   });
+});
+
+route("POST", "/api/chat", async (req, env, _p, ctx) => {
+  const user = await requireUser(env, req);
+  if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, "AI 未启用：管理员还没有配置 ANTHROPIC_API_KEY");
+  const len = Number(req.headers.get("content-length") ?? 0);
+  if (len > 30 * 1024 * 1024) throw new HttpError(413, "附件太大（总计 ≤ 30 MB）");
+  const parsed = ChatRequestSchema.safeParse(await readJson(req));
+  if (!parsed.success) throw new HttpError(400, `请求不合法：${parsed.error.issues[0]?.message ?? ""}`);
+  const body = parsed.data;
+  const t = now();
+  const lastUser = body.messages[body.messages.length - 1];
+  const promptText = lastUser.content.filter((c) => c.type === "text").map((c) => (c as { text: string }).text).join("\n").slice(0, 2000);
+
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = writable.getWriter();
+  const enc = new TextEncoder();
+  let closed = false;
+  const send = async (e: ChatEvent) => {
+    if (closed) return;
+    try { await writer.write(enc.encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`)); } catch { closed = true; }
+  };
+  const job = (async () => {
+    const heartbeat = setInterval(() => { void writer.write(enc.encode(": ping\n\n")).catch(() => { closed = true; }); }, 15000);
+    try {
+      const r = await chatStream(env, body, send);
+      await send({ type: "done", text: r.text, usage: r.usage, toolRounds: r.plans });
+      await env.DB.prepare("INSERT INTO plan_log (id, user_id, prompt, ok, detail, input_tokens, output_tokens, created_at) VALUES (?, ?, ?, 1, ?, ?, ?, ?)")
+        .bind(crypto.randomUUID(), user.id, promptText, JSON.stringify({ chat: true, plans: r.plans, messages: body.messages.length }), r.usage.input, r.usage.output, t)
+        .run();
+    } catch (e) {
+      const message = e instanceof HttpError ? e.message : (e as Error).message ?? "AI 出错了";
+      console.error("chat failed", e);
+      await send({ type: "error", message });
+      await env.DB.prepare("INSERT INTO plan_log (id, user_id, prompt, ok, detail, created_at) VALUES (?, ?, ?, 0, ?, ?)")
+        .bind(crypto.randomUUID(), user.id, promptText, message, t)
+        .run();
+    } finally {
+      clearInterval(heartbeat);
+      try { await writer.close(); } catch { /* closed */ }
+    }
+  })();
+  ctx.waitUntil(job);
+  return new Response(readable, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" } });
 });
 
 function validateAssembly(raw: unknown) {

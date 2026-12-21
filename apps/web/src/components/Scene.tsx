@@ -7,10 +7,14 @@ import { fittingGeometry } from "../geometry.ts";
 import { fittingDims, pipes, usedPorts } from "../model.ts";
 import type { Selection } from "../App.tsx";
 
-const PIPE_COLOR = "#5aa9e6";
-const FITTING_COLOR = "#e8e4dc";
-const SELECTED = "#ffb020";
-const PORT_FREE = "#39d98a";
+const PIPE_COLOR = "#4f9ee0";
+const SELECTED = "#f59e0b";
+const PORT_FREE = "#22c55e";
+const THEMES = {
+  dark: { bg: "#0b0d10", fitting: "#e7e3dc", cell: "#1f242c", section: "#2d343f", fog: "#0b0d10" },
+  light: { bg: "#eef1f5", fitting: "#f4f1ea", cell: "#d6dbe3", section: "#b9c1cc", fog: "#eef1f5" },
+} as const;
+type ThemeName = keyof typeof THEMES;
 
 /** 我们的欧拉角是依次绕世界 X、Y、Z 旋转 → 矩阵 Rz·Ry·Rx */
 function quatFromEuler(e: Vec3): THREE.Quaternion {
@@ -37,7 +41,8 @@ function useFittingGeometry(a: Assembly, type: FittingTypeId): THREE.BufferGeome
   return geom;
 }
 
-function FittingMesh({ a, node, selected, onSelect, onSelectPort, showPorts }: {
+function FittingMesh({ a, node, selected, onSelect, onSelectPort, showPorts, fittingColor }: {
+  fittingColor: string;
   a: Assembly;
   node: Assembly["nodes"][number];
   selected: boolean;
@@ -62,12 +67,12 @@ function FittingMesh({ a, node, selected, onSelect, onSelectPort, showPorts }: {
               onSelect();
             }}
           >
-            <meshStandardMaterial color={selected ? SELECTED : FITTING_COLOR} roughness={0.55} metalness={0.05} />
+            <meshStandardMaterial color={selected ? SELECTED : fittingColor} roughness={0.55} metalness={0.05} />
           </mesh>
         ) : (
           <mesh onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); onSelect(); }}>
             <sphereGeometry args={[r, 24, 16]} />
-            <meshStandardMaterial color={selected ? SELECTED : FITTING_COLOR} wireframe />
+            <meshStandardMaterial color={selected ? SELECTED : fittingColor} wireframe />
           </mesh>
         )}
       </group>
@@ -112,12 +117,14 @@ function PipeMesh({ from, to, radius, selected, onSelect }: { from: Vec3; to: Ve
   );
 }
 
-export function Scene({ assembly, resolved, selection, onSelect }: {
+export function Scene({ assembly, resolved, selection, onSelect, theme }: {
   assembly: Assembly;
   resolved: ResolvedAssembly;
   selection: Selection;
   onSelect: (s: Selection) => void;
+  theme: ThemeName;
 }) {
+  const T = THEMES[theme];
   const pipe = pipes.get(assembly.pipe);
   const radius = pipe.od / 2;
   // 场景尺度：决定相机初始位置和网格大小
@@ -130,8 +137,10 @@ export function Scene({ assembly, resolved, selection, onSelect }: {
   const selectedNode = selection?.type === "node" ? selection.id : selection?.type === "port" ? selection.node : null;
   return (
     <Canvas camera={{ position: [extent * 1.2, extent * 0.9, extent * 1.4], fov: 45, near: 1, far: extent * 20 }} onPointerMissed={() => onSelect(null)}>
-      <color attach="background" args={["#14161a"]} />
-      <ambientLight intensity={0.6} />
+      <color attach="background" args={[T.bg]} />
+      <fog attach="fog" args={[T.fog, extent * 4, extent * 12]} />
+      <ambientLight intensity={theme === "light" ? 0.9 : 0.6} />
+      <hemisphereLight args={[theme === "light" ? "#ffffff" : "#8899bb", theme === "light" ? "#c9d2de" : "#222831", 0.5]} />
       <directionalLight position={[extent, extent * 2, extent]} intensity={1.2} />
       <directionalLight position={[-extent, extent, -extent]} intensity={0.4} />
       {/* 我们的坐标 Z 向上；three 默认 Y 向上，整体绕 X 转 -90° */}
@@ -143,6 +152,7 @@ export function Scene({ assembly, resolved, selection, onSelect }: {
             node={n}
             selected={selectedNode === n.id}
             showPorts={selectedNode === n.id || assembly.nodes.length <= 1}
+            fittingColor={T.fitting}
             onSelect={() => onSelect({ type: "node", id: n.id })}
             onSelectPort={(port) => onSelect({ type: "port", node: n.id, port })}
           />
@@ -162,9 +172,9 @@ export function Scene({ assembly, resolved, selection, onSelect }: {
           );
         })}
       </group>
-      <Grid args={[extent * 6, extent * 6]} cellSize={100} sectionSize={500} cellColor="#2a2f37" sectionColor="#3c4553" fadeDistance={extent * 8} infiniteGrid position={[0, -0.5, 0]} />
+      <Grid args={[extent * 6, extent * 6]} cellSize={100} sectionSize={500} cellColor={T.cell} sectionColor={T.section} fadeDistance={extent * 8} infiniteGrid position={[0, -0.5, 0]} />
       <OrbitControls makeDefault target={[extent * 0.3, extent * 0.3, 0]} />
-      <GizmoHelper alignment="bottom-right" margin={[70, 70]}>
+      <GizmoHelper alignment="bottom-center" margin={[80, 70]}>
         <GizmoViewport labels={["X", "Z", "-Y"]} axisColors={["#e05a5a", "#5ad07a", "#5a8ae0"]} />
       </GizmoHelper>
     </Canvas>

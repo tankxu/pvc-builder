@@ -1,49 +1,31 @@
 import { useEffect, useState } from "react";
-import { FITTING_TYPES, worldPorts, type Assembly, type FittingTypeId, type Vec3 } from "@pvc/core";
+import { FITTING_TYPES, worldPorts, type Assembly, type FittingTypeId } from "@pvc/core";
 import type { Selection } from "../App.tsx";
 import { capFreeEnd, extendFromPort, removeNode, removeSegment, updateFreeEnd, updateNode, usedPorts } from "../model.ts";
+import { Field, Vec3Input, toast } from "./ui.tsx";
+import { IPointer, ITrash } from "./icons.tsx";
 
 const FITTING_IDS = Object.keys(FITTING_TYPES) as FittingTypeId[];
-
-function Vec3Input({ value, onChange, step = 10 }: { value: Vec3; onChange: (v: Vec3) => void; step?: number }) {
-  return (
-    <div className="vec3">
-      {(["X", "Y", "Z"] as const).map((l, i) => (
-        <label key={l}>
-          <span>{l}</span>
-          <input
-            type="number"
-            step={step}
-            value={value[i]}
-            onChange={(e) => {
-              const v = [...value] as Vec3;
-              v[i] = Number(e.target.value);
-              onChange(v);
-            }}
-          />
-        </label>
-      ))}
-    </div>
-  );
-}
+const fmtDir = (d: readonly number[]) => {
+  const names = ["X", "Y", "Z"];
+  const i = d.findIndex((v) => Math.abs(v) > 0.9);
+  if (i >= 0) return `${d[i] > 0 ? "+" : "−"}${names[i]}`;
+  return `(${d.map((v) => v.toFixed(1)).join(", ")})`;
+};
 
 export function Inspector({ assembly, selection, onChange, onSelect }: {
-  assembly: Assembly;
-  selection: Selection;
-  onChange: (a: Assembly) => void;
-  onSelect: (s: Selection) => void;
+  assembly: Assembly; selection: Selection; onChange: (a: Assembly) => void; onSelect: (s: Selection) => void;
 }) {
   const [len, setLen] = useState(300);
   const [endType, setEndType] = useState<FittingTypeId | "free">("elbow90");
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => setErr(null), [selection]);
+  useEffect(() => { /* 切换选择时不重置长度，连续延伸更顺手 */ }, [selection]);
 
   if (!selection) {
     return (
-      <div className="panel-body muted">
-        <p>点击 3D 视图里的接头或管段进行编辑。</p>
-        <p>选中接头后，绿色小球是空闲端口，点它可以沿该方向延伸一根管。</p>
-        <p>快捷键：Delete 删除选中项。</p>
+      <div className="empty tall">
+        <IPointer />
+        <p><b>点击画布里的接头或管子</b>开始编辑。</p>
+        <p className="hint">选中接头后，绿色小球是空闲端口，点它可以沿那个方向接一根管。<br />Delete 删除 · ⌘Z 撤销 · 拖动旋转视角 · 滚轮缩放</p>
       </div>
     );
   }
@@ -56,56 +38,55 @@ export function Inspector({ assembly, selection, onChange, onSelect }: {
     const ports = worldPorts(n);
     const port = selection.type === "port" ? selection.port : null;
     return (
-      <div className="panel-body">
-        <h3>{FITTING_TYPES[n.fitting].label} <span className="muted">{n.id}</span></h3>
-        <label className="field">
-          <span>类型</span>
+      <div className="inspector">
+        <div className="insp-head">
+          <div><div className="insp-kicker">接头 · {n.id}</div><div className="insp-title">{FITTING_TYPES[n.fitting].label}</div></div>
+          <button type="button" className="icon-btn danger" title="删除接头及所接管段" onClick={() => { onChange(removeNode(assembly, n.id)); onSelect(null); }}><ITrash /></button>
+        </div>
+        <Field label="类型">
           <select value={n.fitting} onChange={(e) => onChange(updateNode(assembly, n.id, { fitting: e.target.value as FittingTypeId }))}>
             {FITTING_IDS.map((f) => <option key={f} value={f}>{FITTING_TYPES[f].label}（{FITTING_TYPES[f].ports.length} 口）</option>)}
           </select>
-        </label>
-        <div className="field"><span>位置 mm</span><Vec3Input value={n.position} onChange={(v) => onChange(updateNode(assembly, n.id, { position: v }))} /></div>
-        <div className="field"><span>旋转 °（绕 X→Y→Z）</span><Vec3Input value={n.rotation} step={90} onChange={(v) => onChange(updateNode(assembly, n.id, { rotation: v }))} /></div>
-        <h4>端口</h4>
-        <ul className="ports">
+        </Field>
+        <Field label="位置" hint="mm"><Vec3Input value={n.position} onChange={(v) => onChange(updateNode(assembly, n.id, { position: v }))} /></Field>
+        <Field label="旋转" hint="度，依次绕 X、Y、Z"><Vec3Input value={n.rotation} step={90} onChange={(v) => onChange(updateNode(assembly, n.id, { rotation: v }))} /></Field>
+        <div className="field-label">端口</div>
+        <div className="ports">
           {ports.map((d, i) => {
             const isUsed = used.has(`${n.id}#${i}`);
             return (
-              <li key={i} className={port === i ? "active" : ""}>
-                <button className={`ghost small ${isUsed ? "muted" : ""}`} disabled={isUsed} onClick={() => onSelect({ type: "port", node: n.id, port: i })}>
-                  端口 {i} → ({d.map((v) => v.toFixed(0)).join(", ")}) {isUsed ? "已接" : "空闲"}
-                </button>
-              </li>
+              <button key={i} type="button" className={`port ${port === i ? "on" : ""} ${isUsed ? "used" : ""}`} disabled={isUsed} onClick={() => onSelect({ type: "port", node: n.id, port: i })}>
+                <span className="port-dot" /> {i} · {fmtDir(d)} <small>{isUsed ? "已接" : "空闲"}</small>
+              </button>
             );
           })}
-        </ul>
+        </div>
         {port !== null && (
-          <div className="extend">
-            <h4>从端口 {port} 延伸</h4>
-            <label className="field"><span>中心距 mm</span><input type="number" min={50} step={10} value={len} onChange={(e) => setLen(Number(e.target.value))} /></label>
-            <label className="field">
-              <span>末端</span>
-              <select value={endType} onChange={(e) => setEndType(e.target.value as FittingTypeId | "free")}>
-                <option value="free">自由端（管头）</option>
-                {FITTING_IDS.map((f) => <option key={f} value={f}>{FITTING_TYPES[f].label}</option>)}
-              </select>
-            </label>
+          <div className="card accent">
+            <div className="card-title">从端口 {port}（{fmtDir(ports[port])}）接一根管</div>
+            <div className="grid-2">
+              <Field label="中心距" hint="mm"><input type="number" min={50} step={10} value={len} onChange={(e) => setLen(Number(e.target.value))} /></Field>
+              <Field label="末端">
+                <select value={endType} onChange={(e) => setEndType(e.target.value as FittingTypeId | "free")}>
+                  <option value="free">自由端（管头）</option>
+                  {FITTING_IDS.map((f) => <option key={f} value={f}>{FITTING_TYPES[f].label}</option>)}
+                </select>
+              </Field>
+            </div>
             <button
+              type="button"
+              className="btn primary block"
               onClick={() => {
                 const r = extendFromPort(assembly, n.id, port, len, endType);
-                if (r.error) setErr(r.error);
-                else {
-                  onChange(r.assembly);
-                  onSelect(r.newNodeId ? { type: "node", id: r.newNodeId } : { type: "node", id: n.id });
-                }
+                if (r.error) return toast(r.error, "error");
+                onChange(r.assembly);
+                onSelect(r.newNodeId ? { type: "node", id: r.newNodeId } : { type: "node", id: n.id });
               }}
             >
               延伸
             </button>
           </div>
         )}
-        {err && <p className="error">{err}</p>}
-        <button className="danger ghost small" onClick={() => { onChange(removeNode(assembly, n.id)); onSelect(null); }}>删除接头（连同所接管段）</button>
       </div>
     );
   }
@@ -113,41 +94,39 @@ export function Inspector({ assembly, selection, onChange, onSelect }: {
   const seg = assembly.segments.find((s) => s.id === selection.id);
   if (!seg) return null;
   return (
-    <div className="panel-body">
-      <h3>管段 <span className="muted">{seg.id}</span></h3>
+    <div className="inspector">
+      <div className="insp-head">
+        <div><div className="insp-kicker">管段 · {seg.id}</div><div className="insp-title">PVC 管</div></div>
+        <button type="button" className="icon-btn danger" title="删除管段" onClick={() => { onChange(removeSegment(assembly, seg.id)); onSelect(null); }}><ITrash /></button>
+      </div>
       {(["from", "to"] as const).map((which) => {
         const end = seg[which];
         return (
-          <div className="field" key={which}>
-            <span>{which === "from" ? "起点" : "终点"}</span>
+          <div className="card" key={which}>
+            <div className="card-title">{which === "from" ? "起点" : "终点"}</div>
             {"free" in end ? (
               <>
                 <Vec3Input value={end.free} onChange={(v) => onChange(updateFreeEnd(assembly, seg.id, which, v))} />
-                <div className="row">
-                  <span className="muted small">自由端 → 装接头：</span>
+                <Field label="给自由端装接头">
                   <select
-                    defaultValue=""
+                    value=""
                     onChange={(e) => {
                       if (!e.target.value) return;
                       const r = capFreeEnd(assembly, seg.id, which, e.target.value as FittingTypeId);
-                      if (r.error) setErr(r.error);
-                      else onChange(r.assembly);
-                      e.target.value = "";
+                      if (r.error) toast(r.error, "error"); else onChange(r.assembly);
                     }}
                   >
                     <option value="">选择接头…</option>
                     {FITTING_IDS.map((f) => <option key={f} value={f}>{FITTING_TYPES[f].label}</option>)}
                   </select>
-                </div>
+                </Field>
               </>
             ) : (
-              <button className="ghost small" onClick={() => onSelect({ type: "node", id: end.node })}>接头 {end.node} 端口 {end.port}</button>
+              <button type="button" className="btn ghost sm" onClick={() => onSelect({ type: "node", id: end.node })}>接头 {end.node} · 端口 {end.port} →</button>
             )}
           </div>
         );
       })}
-      {err && <p className="error">{err}</p>}
-      <button className="danger ghost small" onClick={() => { onChange(removeSegment(assembly, seg.id)); onSelect(null); }}>删除管段</button>
     </div>
   );
 }

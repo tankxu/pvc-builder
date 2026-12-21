@@ -1,0 +1,218 @@
+/**
+ * 会话式 AI 搭建：多轮对话 + 图片/PDF 附件 + propose_plan 工具。
+ * Claude 可以聊（澄清需求、解释），也可以调用 propose_plan 给出「节点 + 连线」图；
+ * 程序自动选接头、校验，把问题作为 tool_result 回给 Claude 修正；通过则应用到画布。
+ */
+import Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
+import { FITTING_TYPES, PipeLibrary, buildBom, resolveAssembly, type Assembly } from "@pvc/core";
+import { graphToAssembly } from "@pvc/core/ai";
+import type { Env } from "./env.js";
+import { HttpError } from "./util.js";
+
+const pipes = new PipeLibrary();
+
+/* ---------- 客户端消息格式 ---------- */
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
+export const ChatContentSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), text: z.string().max(20000) }),
+  z.object({ type: z.literal("image"), mediaType: z.enum(IMAGE_TYPES), data: z.string().max(7_000_000), name: z.string().optional() }),
+  z.object({ type: z.literal("document"), mediaType: z.literal("application/pdf"), data: z.string().max(12_000_000), name: z.string().optional() }),
+]);
+export const ChatMessageSchema = z.object({ role: z.enum(["user", "assistant"]), content: z.array(ChatContentSchema).min(1).max(12) });
+export const ChatRequestSchema = z.object({
+  messages: z.array(ChatMessageSchema).min(1).max(40),
+  pipe: z.string().default(pipes.defaultId),
+  style: z.enum(["round", "angular", "ribbed"]).default("round"),
+  /** 画布上的当前方案（可能是用户手动摆的），让 Claude 在此基础上改 */
+  assembly: z.unknown().optional(),
+});
+export type ChatRequest = z.infer<typeof ChatRequestSchema>;
+
+/* ---------- propose_plan 工具 ---------- */
+const PointSchema = z.object({ x: z.number(), y: z.number(), z: z.number() });
+const PlanInputSchema = z.object({
+  name: z.string(),
+  reasoning: z.string(),
+  nodes: z.array(z.object({ id: z.string(), position: PointSchema })),
+  segments: z.array(z.object({ from: z.string(), to: z.string() })),
+  notes: z.array(z.string()),
+});
+type PlanInput = z.infer<typeof PlanInputSchema>;
+
+const PLAN_TOOL: Anthropic.Tool = {
+  name: "propose_plan",
+  description:
+    "提交或更新 PVC 管结构方案。给出节点（接头中心点）和连线（管）。程序会自动为每个节点选接头类型和旋转、计算切割长度并校验；若校验失败会把问题返回给你修正。要改现有方案时，提交完整的新方案（不是增量）。",
+  strict: true,
+  input_schema: {
+    type: "object",
+    properties: {
+      name: { type: "string", description: "方案名，中文，10 字以内" },
+      reasoning: { type: "string", description: "一两句话说明布局思路和主要尺寸" },
+      nodes: {
+        type: "array",
+        description: "每个接头一个节点",
+        items: {
+          type: "object",
+          properties: {
+            id: { type: "string", description: "短 id，如 c000、t1" },
+            position: {
+              type: "object",
+              description: "节点中心坐标 mm，Z 向上，地面 z=0",
+              properties: { x: { type: "number" }, y: { type: "number" }, z: { type: "number" } },
+              required: ["x", "y", "z"],
+              additionalProperties: false,
+            },
+          },
+          required: ["id", "position"],
+          additionalProperties: false,
+        },
+      },
+      segments: {
+        type: "array",
+        description: "每根管一条，连接两个节点；管必须与 X、Y 或 Z 轴平行",
+        items: {
+          type: "object",
+          properties: { from: { type: "string" }, to: { type: "string" } },
+          required: ["from", "to"],
+          additionalProperties: false,
+        },
+      },
+      notes: { type: "array", items: { type: "string" }, description: "给用户的提示：假设、可调参数、装配建议，中文" },
+    },
+    required: ["name", "reasoning", "nodes", "segments", "notes"],
+    additionalProperties: false,
+  },
+};
+
+function stableSystem(pipeId: string): string {
+  const p = pipes.get(pipeId);
+  const fittings = Object.entries(FITTING_TYPES).map(([id, f]) => `${id}（${f.label}，${f.ports.length} 口）`).join("、");
+  return `你是 PVC Builder 里的结构设计助手。用户用标准 PVC 管和 3D 打印接头搭结构（支架、桌子、框架、吸水台等）。你和用户多轮对话：需求不清就先问一两个关键问题；需求清楚就直接调用 propose_plan 给出方案；用户要改尺寸、加层、加撑时，基于「当前方案」提交完整的新方案。用户可能上传草图、照片或 PDF，请从中读取尺寸、形状和连接关系，看不清的地方明确说出你的假设。
+
+方案是「节点 + 连线」图：节点是接头中心点，连线是管。程序会根据每个节点的连线方向自动选择接头（${fittings}）并计算管的切割长度。
+
+硬性规则：
+1. 坐标单位 mm，Z 轴向上，地面 z=0。所有管必须平行于 X、Y 或 Z 轴（接头只有 90° 口），相连的两个节点必须有两个坐标相同。
+2. 一个节点最多 5 根管，方向互相垂直或对穿；不能有两根管从同一节点朝同一方向。
+3. 结构要能站稳：落地的腿底部用一个节点收口（自动成为堵头/脚），台面要有四周框架，高度超过 600 mm 要加横撑。
+4. 相连节点间距至少 ${Math.round(p.od * 4)} mm，否则管太短插不进两个承口。
+5. 用户没说的尺寸自己定合理值并写进 notes。多个零件都要连成一体。
+
+回复用中文，简洁。调用工具前后不必复述整个方案，说清改了什么、关键尺寸和注意事项即可。
+
+当前管材：${p.label}，外径 ${p.od} mm。`;
+}
+
+function assemblyContext(asm: Assembly | null): string {
+  if (!asm || asm.nodes.length === 0) return "当前画布是空的。";
+  const nodes = asm.nodes.map((n) => `${n.id}(${n.position.map((v) => Math.round(v)).join(",")}) ${n.fitting}`).join("; ");
+  const segs = asm.segments
+    .map((s) => `${"node" in s.from ? s.from.node : `free(${s.from.free.map(Math.round)})`}→${"node" in s.to ? s.to.node : `free(${s.to.free.map(Math.round)})`}`)
+    .join("; ");
+  return `当前画布上的方案「${asm.name}」：\n节点：${nodes}\n连线：${segs}\n如需修改，请提交完整的新方案。`;
+}
+
+function toAnthropicContent(c: z.infer<typeof ChatContentSchema>): Anthropic.ContentBlockParam {
+  if (c.type === "text") return { type: "text", text: c.text };
+  if (c.type === "image") return { type: "image", source: { type: "base64", media_type: c.mediaType, data: c.data } };
+  return { type: "document", source: { type: "base64", media_type: "application/pdf", data: c.data }, title: c.name ?? "attachment.pdf" };
+}
+
+export type ChatEvent =
+  | { type: "status"; message: string }
+  | { type: "thinking"; delta: string }
+  | { type: "text"; delta: string }
+  | { type: "progress"; nodes: number; segments: number }
+  | { type: "issues"; issues: string[] }
+  | { type: "plan"; assembly: Assembly; summary: { nodes: number; segments: number; totalCutLength: number; sticks: number }; problems: string[] }
+  | { type: "done"; text: string; usage: { input: number; output: number }; toolRounds: number }
+  | { type: "error"; message: string };
+
+export async function chatStream(env: Env, req: ChatRequest, emit: (e: ChatEvent) => Promise<void> | void): Promise<{ text: string; usage: { input: number; output: number }; plans: number }> {
+  if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, "AI 未启用：管理员还没有配置 ANTHROPIC_API_KEY");
+  if (!pipes.has(req.pipe)) throw new HttpError(400, `未知管材 ${req.pipe}`);
+  if (req.messages[req.messages.length - 1].role !== "user") throw new HttpError(400, "最后一条必须是用户消息");
+  let current: Assembly | null = null;
+  if (req.assembly) {
+    try { current = (await import("@pvc/core")).parseAssembly(req.assembly); } catch { current = null; }
+  }
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const convo: Anthropic.MessageParam[] = req.messages.map((m) => ({ role: m.role, content: m.content.map(toAnthropicContent) }));
+  const usage = { input: 0, output: 0 };
+  let fullText = "";
+  let plans = 0;
+
+  for (let round = 0; round <= 4; round++) {
+    const stream = client.messages.stream({
+      model: env.CLAUDE_MODEL || "claude-opus-5-5",
+      max_tokens: 16000,
+      system: [
+        { type: "text", text: stableSystem(req.pipe), cache_control: { type: "ephemeral" } },
+        { type: "text", text: assemblyContext(current) },
+      ],
+      messages: convo,
+      tools: [PLAN_TOOL],
+      thinking: { type: "adaptive", display: "summarized" },
+      output_config: { effort: "medium" },
+    });
+    let lastProgress = 0;
+    stream.on("thinking", (delta) => { void emit({ type: "thinking", delta }); });
+    stream.on("text", (delta) => { fullText += delta; void emit({ type: "text", delta }); });
+    stream.on("inputJson", (partial) => {
+      const now = Date.now();
+      if (now - lastProgress < 150) return;
+      lastProgress = now;
+      void emit({ type: "progress", nodes: (partial.match(/"position"/g) ?? []).length, segments: (partial.match(/"from"/g) ?? []).length });
+    });
+    stream.on("contentBlock", (block) => { if (block.type === "tool_use") void emit({ type: "status", message: "收到方案，正在选接头并校验…" }); });
+    const final = await stream.finalMessage();
+    usage.input += final.usage.input_tokens;
+    usage.output += final.usage.output_tokens;
+    if (final.stop_reason === "refusal") throw new HttpError(422, "模型拒绝了这个请求");
+    if (final.stop_reason === "max_tokens") throw new HttpError(502, "回复超出长度上限，请把需求拆小一点");
+    convo.push({ role: "assistant", content: final.content });
+
+    const toolUses = final.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
+    if (toolUses.length === 0) break;
+    const results: Anthropic.ToolResultBlockParam[] = [];
+    for (const tu of toolUses) {
+      const parsed = PlanInputSchema.safeParse(tu.input);
+      if (!parsed.success) {
+        results.push({ type: "tool_result", tool_use_id: tu.id, is_error: true, content: `参数不合法：${parsed.error.message.slice(0, 500)}` });
+        continue;
+      }
+      const g: PlanInput = parsed.data;
+      const { assembly, problems } = graphToAssembly({
+        name: g.name,
+        pipe: req.pipe,
+        fitting: { style: req.style },
+        nodes: g.nodes.map((n) => ({ id: n.id, position: [n.position.x, n.position.y, n.position.z] })),
+        segments: g.segments.map((s) => ({ from: s.from, to: s.to })),
+        notes: [g.reasoning, ...g.notes],
+      });
+      const resolved = resolveAssembly(assembly, pipes);
+      const issues = [...problems, ...resolved.errors, ...resolved.warnings];
+      if (issues.length > 0 && round < 4) {
+        await emit({ type: "issues", issues });
+        results.push({ type: "tool_result", tool_use_id: tu.id, content: `程序校验发现以下问题，请修正后重新提交完整方案：\n- ${issues.join("\n- ")}` });
+        continue;
+      }
+      const bom = buildBom(resolved, pipes);
+      const summary = { nodes: assembly.nodes.length, segments: assembly.segments.length, totalCutLength: bom.totalCutLength, sticks: bom.sticks.count };
+      plans++;
+      current = assembly;
+      await emit({ type: "plan", assembly, summary, problems: issues });
+      const fittingSummary = bom.fittings.map((f) => `${f.label}×${f.qty}`).join("、");
+      results.push({
+        type: "tool_result",
+        tool_use_id: tu.id,
+        content: `方案已应用到画布：${summary.nodes} 个接头（${fittingSummary}）、${summary.segments} 根管，切割总长 ${summary.totalCutLength} mm，需 ${summary.sticks} 根 4 m 管。${issues.length ? `仍有提醒：${issues.join("；")}` : "校验通过。"} 请用一两句话告诉用户你做了什么和注意事项。`,
+      });
+    }
+    convo.push({ role: "user", content: results });
+    await emit({ type: "status", message: "Claude 正在确认…" });
+  }
+  return { text: fullText, usage, plans };
+}

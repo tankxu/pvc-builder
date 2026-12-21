@@ -72,3 +72,53 @@ export async function planStream(prompt: string, pipe: string, style: string, on
   if (!result) throw new Error("连接中断，没有收到结果");
   return result;
 }
+
+/* ---------- 会话式 AI ---------- */
+export type ChatContent =
+  | { type: "text"; text: string }
+  | { type: "image"; mediaType: "image/jpeg" | "image/png" | "image/webp" | "image/gif"; data: string; name?: string }
+  | { type: "document"; mediaType: "application/pdf"; data: string; name?: string };
+export interface ChatMessage { role: "user" | "assistant"; content: ChatContent[] }
+export type ChatEvent =
+  | { type: "status"; message: string }
+  | { type: "thinking"; delta: string }
+  | { type: "text"; delta: string }
+  | { type: "progress"; nodes: number; segments: number }
+  | { type: "issues"; issues: string[] }
+  | { type: "plan"; assembly: Assembly; summary: { nodes: number; segments: number; totalCutLength: number; sticks: number }; problems: string[] }
+  | { type: "done"; text: string; usage: { input: number; output: number }; toolRounds: number }
+  | { type: "error"; message: string };
+
+export async function chatStream(
+  body: { messages: ChatMessage[]; pipe: string; style: string; assembly?: Assembly },
+  onEvent: (e: ChatEvent) => void,
+  signal?: AbortSignal,
+): Promise<Extract<ChatEvent, { type: "done" }>> {
+  const res = await fetch("/api/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), credentials: "same-origin", signal });
+  if (!res.ok || !res.body) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `${res.status} ${res.statusText}`);
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  let done: Extract<ChatEvent, { type: "done" }> | null = null;
+  while (true) {
+    const { value, done: end } = await reader.read();
+    if (end) break;
+    buf += dec.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf("\n\n")) >= 0) {
+      const chunk = buf.slice(0, idx);
+      buf = buf.slice(idx + 2);
+      const dataLine = chunk.split("\n").find((l) => l.startsWith("data:"));
+      if (!dataLine) continue;
+      const ev = JSON.parse(dataLine.slice(5)) as ChatEvent;
+      onEvent(ev);
+      if (ev.type === "done") done = ev;
+      if (ev.type === "error") throw new Error(ev.message);
+    }
+  }
+  if (!done) throw new Error("连接中断，没有收到回复");
+  return done;
+}
