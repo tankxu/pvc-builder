@@ -1,6 +1,6 @@
 # PVC 管 Builder —— 技术方案（M0，待 Tank 确认）
 
-日期：2026-12-21　状态：**M1 原型已完成**。§4.2 的 CAD 选型按 Tank 意见从 OpenSCAD 改为 manifold-3d（见 4.2a）；其余按默认（PETG、摩擦插接 + 可选螺丝孔）执行。
+日期：2026-12-21　状态：**M1 原型 + M2 Web builder 已上线 https://pvc.tankxu.com（2026-12-22）**。§4.2 的 CAD 选型按 Tank 意见从 OpenSCAD 改为 manifold-3d（见 4.2a）；其余按默认（PETG、摩擦插接 + 可选螺丝孔）执行。
 
 ## 1. 目标回顾
 
@@ -131,9 +131,9 @@ interface Planner { plan(req: PlanRequest): Promise<Plan>; }
 |---|---|---|
 | M0 方案 | 本文档 | 完成 |
 | **M1 原型** | ✅ 2026-12-21 完成：管材库（TIS 17 + ASTM，47 条）、9 种接头 × 3 风格 STL、装配解算 + BOM + 装箱、规则规划器（立方框架）、CLI、18 个测试。公差试打环移到 M3 | 完成 |
-| M2 Web builder | 3D 摆放、端口吸附、BOM 面板、导出 JSON/STL 包 | 3–5 天 |
+| M2 Web builder | ✅ 2026-12-22 上线：3D 摆放/端口延伸、BOM 面板、STL/JSON 导出、邮箱验证码登录（Cloudflare Email）、D1 存方案、Cloudflare Workers 部署（cf 1.0） | 完成 |
 | M3 接头全家桶 | 三向角、四通、任意角弯头、堵头、法兰；三种风格；实物试打校正间隙 | 2–3 天 |
-| M4 AI | 规则生成器 + Claude 适配器 + 校验回灌 | 2–3 天 |
+| M4 AI | ✅ 接口与 Claude 适配器已上线（结构化输出 → graphToAssembly 自动选接头 → 校验回灌 3 轮），待 Tank 配 ANTHROPIC_API_KEY 后实测调 prompt | 基本完成 |
 | M5 装配说明 | 爆炸图、分步说明、切割清单打印版 | 2 天 |
 
 ## 6. 需要安装的东西（装前说清楚）

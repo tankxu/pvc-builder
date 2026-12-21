@@ -1,0 +1,42 @@
+{
+  "name": "@pvc/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PVC 管 builder 核心：管材库、接头几何、装配解算、BOM、规划器",
+  "bin": {
+    "pvc": "./dist/cli/pvc.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js"
+    },
+    "./cad": {
+      "types": "./dist/cad/index.d.ts",
+      "import": "./dist/cad/index.js"
+    },
+    "./ai": {
+      "types": "./dist/ai/index.d.ts",
+      "import": "./dist/ai/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pvc": "node dist/cli/pvc.js"
+  },
+  "dependencies": {
+    "manifold-3d": "3.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0"
+  }
+}

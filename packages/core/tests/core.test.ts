@@ -115,3 +115,45 @@ describe("规则规划器：立方框架", () => {
     expect(bom.fittings).toEqual([expect.objectContaining({ type: "corner3", qty: 8 })]);
   });
 });
+
+describe("graphToAssembly：自动选接头", () => {
+  it("立方框架 8 个角 → 全是 corner3，与 planBoxFrame 的 BOM 一致", async () => {
+    const { graphToAssembly } = await import("../src/ai/graph.js");
+    const W = 600, D = 400, H = 800;
+    const nodes = [];
+    for (const x of [0, 1]) for (const y of [0, 1]) for (const z of [0, 1]) nodes.push({ id: `c${x}${y}${z}`, position: [x * W, y * D, z * H] as [number, number, number] });
+    const segments = [];
+    for (const y of [0, 1]) for (const z of [0, 1]) segments.push({ from: `c0${y}${z}`, to: `c1${y}${z}` });
+    for (const x of [0, 1]) for (const z of [0, 1]) segments.push({ from: `c${x}0${z}`, to: `c${x}1${z}` });
+    for (const x of [0, 1]) for (const y of [0, 1]) segments.push({ from: `c${x}${y}0`, to: `c${x}${y}1` });
+    const { assembly, problems } = graphToAssembly({ nodes, segments });
+    expect(problems).toEqual([]);
+    expect(assembly.nodes.every((n) => n.fitting === "corner3")).toBe(true);
+    const r = resolveAssembly(assembly, pipes);
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual([]);
+    const ref = buildBom(resolveAssembly(planBoxFrame({ width: W, depth: D, height: H }), pipes), pipes);
+    expect(buildBom(r, pipes).cuts.map((c) => [c.length, c.qty])).toEqual(ref.cuts.map((c) => [c.length, c.qty]));
+  });
+  it("一条直线上三个节点：两端 cap、中间 coupling；T 形用 tee；自由端用 elbow", async () => {
+    const { graphToAssembly } = await import("../src/ai/graph.js");
+    const { assembly, problems } = graphToAssembly({
+      nodes: [
+        { id: "a", position: [0, 0, 0] },
+        { id: "b", position: [500, 0, 0] },
+        { id: "c", position: [1000, 0, 0] },
+        { id: "d", position: [500, 300, 0] },
+      ],
+      segments: [
+        { from: "a", to: "b" },
+        { from: "b", to: "c" },
+        { from: "b", to: "d" },
+        { from: "d", to: [500, 300, 400] },
+      ],
+    });
+    expect(problems).toEqual([]);
+    const f = Object.fromEntries(assembly.nodes.map((n) => [n.id, n.fitting]));
+    expect(f).toEqual({ a: "cap", b: "tee", c: "cap", d: "elbow90" });
+    expect(resolveAssembly(assembly, pipes).errors).toEqual([]);
+  });
+});

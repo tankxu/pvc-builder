@@ -1,0 +1,172 @@
+import { useEffect, useMemo, useState } from "react";
+import { Canvas, type ThreeEvent } from "@react-three/fiber";
+import { OrbitControls, Grid, GizmoHelper, GizmoViewport } from "@react-three/drei";
+import * as THREE from "three";
+import { worldPorts, type Assembly, type FittingTypeId, type ResolvedAssembly, type Vec3 } from "@pvc/core";
+import { fittingGeometry } from "../geometry.ts";
+import { fittingDims, pipes, usedPorts } from "../model.ts";
+import type { Selection } from "../App.tsx";
+
+const PIPE_COLOR = "#5aa9e6";
+const FITTING_COLOR = "#e8e4dc";
+const SELECTED = "#ffb020";
+const PORT_FREE = "#39d98a";
+
+/** 我们的欧拉角是依次绕世界 X、Y、Z 旋转 → 矩阵 Rz·Ry·Rx */
+function quatFromEuler(e: Vec3): THREE.Quaternion {
+  const d = Math.PI / 180;
+  const m = new THREE.Matrix4()
+    .makeRotationZ(e[2] * d)
+    .multiply(new THREE.Matrix4().makeRotationY(e[1] * d))
+    .multiply(new THREE.Matrix4().makeRotationX(e[0] * d));
+  return new THREE.Quaternion().setFromRotationMatrix(m);
+}
+
+function useFittingGeometry(a: Assembly, type: FittingTypeId): THREE.BufferGeometry | null {
+  const [geom, setGeom] = useState<THREE.BufferGeometry | null>(null);
+  const key = `${type}|${a.pipe}|${JSON.stringify(a.fitting)}`;
+  useEffect(() => {
+    let alive = true;
+    setGeom(null);
+    fittingGeometry(a, type).then((g) => alive && setGeom(g)).catch((e) => console.error(e));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return geom;
+}
+
+function FittingMesh({ a, node, selected, onSelect, onSelectPort, showPorts }: {
+  a: Assembly;
+  node: Assembly["nodes"][number];
+  selected: boolean;
+  showPorts: boolean;
+  onSelect: () => void;
+  onSelectPort: (port: number) => void;
+}) {
+  const geom = useFittingGeometry(a, node.fitting);
+  const quat = useMemo(() => quatFromEuler(node.rotation), [node.rotation]);
+  const dims = fittingDims(a, node.fitting);
+  const used = usedPorts(a);
+  const ports = worldPorts(node);
+  const r = dims.outerDiameter / 2;
+  return (
+    <group position={node.position}>
+      <group quaternion={quat}>
+        {geom ? (
+          <mesh
+            geometry={geom}
+            onClick={(e: ThreeEvent<MouseEvent>) => {
+              e.stopPropagation();
+              onSelect();
+            }}
+          >
+            <meshStandardMaterial color={selected ? SELECTED : FITTING_COLOR} roughness={0.55} metalness={0.05} />
+          </mesh>
+        ) : (
+          <mesh onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); onSelect(); }}>
+            <sphereGeometry args={[r, 24, 16]} />
+            <meshStandardMaterial color={selected ? SELECTED : FITTING_COLOR} wireframe />
+          </mesh>
+        )}
+      </group>
+      {showPorts &&
+        ports.map((d, i) => {
+          const free = !used.has(`${node.id}#${i}`);
+          if (!free) return null;
+          const p: Vec3 = [d[0] * (dims.portLength + 6), d[1] * (dims.portLength + 6), d[2] * (dims.portLength + 6)];
+          return (
+            <mesh
+              key={i}
+              position={p}
+              onClick={(e: ThreeEvent<MouseEvent>) => {
+                e.stopPropagation();
+                onSelectPort(i);
+              }}
+            >
+              <sphereGeometry args={[5, 16, 12]} />
+              <meshStandardMaterial color={PORT_FREE} emissive={PORT_FREE} emissiveIntensity={0.4} />
+            </mesh>
+          );
+        })}
+    </group>
+  );
+}
+
+function PipeMesh({ from, to, radius, selected, onSelect }: { from: Vec3; to: Vec3; radius: number; selected: boolean; onSelect: () => void }) {
+  const { position, quaternion, length } = useMemo(() => {
+    const a = new THREE.Vector3(...from);
+    const b = new THREE.Vector3(...to);
+    const dir = b.clone().sub(a);
+    const length = dir.length();
+    const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    return { position: a.clone().add(b).multiplyScalar(0.5), quaternion, length };
+  }, [from, to]);
+  if (length <= 0) return null;
+  return (
+    <mesh position={position} quaternion={quaternion} onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); onSelect(); }}>
+      <cylinderGeometry args={[radius, radius, length, 32]} />
+      <meshStandardMaterial color={selected ? SELECTED : PIPE_COLOR} roughness={0.4} />
+    </mesh>
+  );
+}
+
+export function Scene({ assembly, resolved, selection, onSelect }: {
+  assembly: Assembly;
+  resolved: ResolvedAssembly;
+  selection: Selection;
+  onSelect: (s: Selection) => void;
+}) {
+  const pipe = pipes.get(assembly.pipe);
+  const radius = pipe.od / 2;
+  // 场景尺度：决定相机初始位置和网格大小
+  const extent = useMemo(() => {
+    let m = 300;
+    for (const n of assembly.nodes) m = Math.max(m, ...n.position.map(Math.abs));
+    for (const s of assembly.segments) for (const e of [s.from, s.to]) if ("free" in e) m = Math.max(m, ...e.free.map(Math.abs));
+    return m;
+  }, [assembly]);
+  const selectedNode = selection?.type === "node" ? selection.id : selection?.type === "port" ? selection.node : null;
+  return (
+    <Canvas camera={{ position: [extent * 1.2, extent * 0.9, extent * 1.4], fov: 45, near: 1, far: extent * 20 }} onPointerMissed={() => onSelect(null)}>
+      <color attach="background" args={["#14161a"]} />
+      <ambientLight intensity={0.6} />
+      <directionalLight position={[extent, extent * 2, extent]} intensity={1.2} />
+      <directionalLight position={[-extent, extent, -extent]} intensity={0.4} />
+      {/* 我们的坐标 Z 向上；three 默认 Y 向上，整体绕 X 转 -90° */}
+      <group rotation={[-Math.PI / 2, 0, 0]}>
+        {assembly.nodes.map((n) => (
+          <FittingMesh
+            key={n.id}
+            a={assembly}
+            node={n}
+            selected={selectedNode === n.id}
+            showPorts={selectedNode === n.id || assembly.nodes.length <= 1}
+            onSelect={() => onSelect({ type: "node", id: n.id })}
+            onSelectPort={(port) => onSelect({ type: "port", node: n.id, port })}
+          />
+        ))}
+        {resolved.segments.map((s) => {
+          const a = "free" in s.from ? s.from.free : s.from.stopPoint;
+          const b = "free" in s.to ? s.to.free : s.to.stopPoint;
+          return (
+            <PipeMesh
+              key={s.segment.id}
+              from={a}
+              to={b}
+              radius={radius}
+              selected={selection?.type === "segment" && selection.id === s.segment.id}
+              onSelect={() => onSelect({ type: "segment", id: s.segment.id })}
+            />
+          );
+        })}
+      </group>
+      <Grid args={[extent * 6, extent * 6]} cellSize={100} sectionSize={500} cellColor="#2a2f37" sectionColor="#3c4553" fadeDistance={extent * 8} infiniteGrid position={[0, -0.5, 0]} />
+      <OrbitControls makeDefault target={[extent * 0.3, extent * 0.3, 0]} />
+      <GizmoHelper alignment="bottom-right" margin={[70, 70]}>
+        <GizmoViewport labels={["X", "Z", "-Y"]} axisColors={["#e05a5a", "#5ad07a", "#5a8ae0"]} />
+      </GizmoHelper>
+    </Canvas>
+  );
+}

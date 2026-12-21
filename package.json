@@ -3,23 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "参数化 PVC 管 + 3D 打印接头结构搭建工具",
-  "bin": { "pvc": "./dist/cli/pvc.js" },
+  "description": "参数化 PVC 管 + 3D 打印接头结构搭建工具（monorepo）",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "pvc": "node dist/cli/pvc.js",
-    "dev": "tsx src/cli/pvc.ts"
-  },
-  "dependencies": {
-    "manifold-3d": "3.3.0",
-    "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.12",
-    "tsx": "^4.23.16",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.0"
+    "build": "pnpm -F @pvc/core build && pnpm -F @pvc/web build",
+    "test": "pnpm -F @pvc/core test",
+    "typecheck": "pnpm -F @pvc/core typecheck && pnpm -F @pvc/web typecheck",
+    "pvc": "pnpm -F @pvc/core pvc",
+    "dev": "pnpm -F @pvc/web dev",
+    "deploy": "pnpm build && pnpm -F @pvc/web deploy"
   }
 }

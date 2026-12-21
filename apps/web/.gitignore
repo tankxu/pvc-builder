@@ -1,0 +1,6 @@
+dist/
+.wrangler/
+.cloudflare/
+.dev.vars
+.env
+worker-configuration.d.ts
