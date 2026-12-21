@@ -120,7 +120,7 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, project
   const addFiles = useCallback(async (files: FileList | File[]) => {
     const list = [...files].slice(0, MAX_ATTACHMENTS - pending.length);
     if (list.length < files.length) toast(`最多 ${MAX_ATTACHMENTS} 个附件`, "error");
-    for (const f of list) { try { setPending((p) => [...p, await prepareAttachment(f)]); } catch (e) { toast((e as Error).message, "error"); } }
+    for (const f of list) { try { const a = await prepareAttachment(f); setPending((p) => [...p, a]); } catch (e) { toast((e as Error).message, "error"); } }
   }, [pending.length]);
   const onPaste = (e: ClipboardEvent) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); void addFiles(files); } };
   const onDrop = (e: DragEvent) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files.length) void addFiles(e.dataTransfer.files); };
