@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Billing, type User } from "../api.ts";
-import { ILogout, IUser } from "./icons.tsx";
+import { ILogout, IUser, IX } from "./icons.tsx";
 
 export function UserMenu({ user, billing, onBilling, onLogout }: { user: User; billing: Billing | null; onBilling: (b: Billing) => void; onLogout: () => void }) {
   const [open, setOpen] = useState(false);
+  const [topup, setTopup] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -51,10 +52,24 @@ export function UserMenu({ user, billing, onBilling, onLogout }: { user: User; b
             ) : (
               <div className="dim small">加载中…</div>
             )}
-            <button type="button" className="btn block" disabled title="充值功能开发中">充值 <span className="badge">Coming soon</span></button>
+            <button type="button" className="btn primary block" onClick={() => { setOpen(false); setTopup(true); }}>充值</button>
           </div>
           <div className="menu-sec">
             <button type="button" className="menu-item" role="menuitem" onClick={() => { setOpen(false); onLogout(); }}><ILogout /> 退出登录</button>
+          </div>
+        </div>
+      )}
+      {topup && (
+        <div className="modal-backdrop" onClick={() => setTopup(false)}>
+          <div className="modal" role="dialog" aria-modal onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="icon-btn modal-close" aria-label="关闭" onClick={() => setTopup(false)}><IX /></button>
+            <div className="modal-icon"><img src="/logo.svg" width={30} height={30} alt="" /></div>
+            <h2>充值 · Coming soon</h2>
+            <p className="hint">在线充值还在开发中。目前免费额度 $5，需要更多额度请联系站长，我们会手动为你加上。</p>
+            {billing && billing.remainingUsd !== null && (
+              <p className="hint">你当前剩余 <b>${billing.remainingUsd.toFixed(2)}</b>，已用 ${billing.spentUsd.toFixed(3)}。</p>
+            )}
+            <button type="button" className="btn primary block" onClick={() => setTopup(false)}>知道了</button>
           </div>
         </div>
       )}
