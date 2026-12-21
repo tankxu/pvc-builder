@@ -46,7 +46,7 @@ export default function App() {
     const q = new URLSearchParams(location.search).get("panel");
     return q && ["add", "templates", "ai", "settings", "projects"].includes(q) ? (q as Dock) : null;
   });
-  const [rightTab, setRightTab] = useState<"edit" | "bom">("edit");
+  const [rightTab, setRightTab] = useState<"edit" | "bom">(() => (new URLSearchParams(location.search).get("tab") === "bom" ? "bom" : "edit"));
   const [rightOpen, setRightOpen] = useState(true);
 
   const setAssembly = useCallback((a: Assembly) => {
