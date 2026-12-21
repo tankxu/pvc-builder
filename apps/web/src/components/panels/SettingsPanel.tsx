@@ -1,19 +1,21 @@
 import type { Assembly, FittingStyle } from "@pvc/core";
 import { pipes, setClearance, setPipe, setStyle } from "../../model.ts";
 import { Field, Panel, Segmented } from "../ui.tsx";
+import { Select } from "../Select.tsx";
 
 export function SettingsPanel({ assembly, onChange, onClose }: { assembly: Assembly; onChange: (a: Assembly) => void; onClose: () => void }) {
   const pipe = pipes.get(assembly.pipe);
   return (
     <Panel title="管材与接头" onClose={onClose}>
       <Field label="管材">
-        <select value={assembly.pipe} onChange={(e) => onChange(setPipe(assembly, e.target.value))}>
-          {["TIS 17-2561", "ASTM D1785", "ASTM D2241"].map((std) => (
-            <optgroup key={std} label={std}>
-              {pipes.list({ standard: std }).map((p) => <option key={p.id} value={p.id}>{p.label} · Ø{p.od}×{p.wall}</option>)}
-            </optgroup>
-          ))}
-        </select>
+        <Select<string>
+          value={assembly.pipe}
+          onChange={(v) => onChange(setPipe(assembly, v))}
+          groups={["TIS 17-2561", "ASTM D1785", "ASTM D2241"].map((std) => ({
+            label: std,
+            options: pipes.list({ standard: std }).map((p) => ({ value: p.id, label: p.label, hint: `Ø${p.od} × ${p.wall}`, searchText: p.label })),
+          }))}
+        />
       </Field>
       <div className="kv">
         <span>外径</span><b>{pipe.od} ± {pipe.odTol} mm</b>
