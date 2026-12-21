@@ -91,77 +91,40 @@ const VEC3 = { type: "array", items: { type: "number" }, description: "三个数
 const PARTS_TOOL: Anthropic.Tool = {
   name: "propose_parts",
   description:
-    "添加或替换自定义 3D 打印零件（铰链、门闩、卡扣、脚垫、挂钩、板材固定夹等任何接头以外的东西）。每个零件用命名基本体 + 布尔运算描述，程序渲染成 STL。坐标 mm、零件本地坐标、Z 向上、基本体默认以原点为中心；pipeClamp/socket 的内径会自动等于当前管材外径 + 间隙。",
-  strict: true,
+    "添加或替换自定义 3D 打印零件（铰链、门闩、卡扣、脚垫、挂钩、板材固定夹等任何接头以外的东西）。每个零件用命名基本体 + 布尔运算描述，程序渲染成 STL。坐标 mm、零件本地坐标、Z 向上、基本体默认以原点为中心；pipeClamp/socket 的内径会自动等于当前管材外径 + 间隙。向量都是 [x,y,z] 三个数。",
+  // 非严格：严格模式的语法上限放不下这个嵌套 schema；服务端用 zod 校验并把错误回给模型
   input_schema: {
     type: "object",
     properties: {
-      mode: { type: "string", enum: ["add", "replace"], description: "add 追加（同 id 覆盖），replace 用这批零件替换全部现有零件" },
+      mode: { type: "string", enum: ["add", "replace"], description: "add 追加（同 id 覆盖），replace 替换全部现有零件" },
       parts: {
         type: "array",
         items: {
           type: "object",
           properties: {
-            id: { type: "string", description: "短 id，如 hinge、latch" },
+            id: { type: "string", description: "短 id，如 hinge" },
             name: { type: "string", description: "中文名" },
             description: { type: "string", description: "用途、装在哪根管/哪个接头上、怎么固定" },
-            qty: { type: "integer", description: "数量" },
+            qty: { type: "integer" },
             printNotes: { type: "string", description: "材料、打印朝向、是否要支撑" },
             shapes: {
               type: "array",
-              description: "基本体列表",
-              items: {
-                type: "object",
-                properties: {
-                  name: { type: "string" },
-                  kind: { type: "string", enum: ["box", "cylinder", "sphere", "tube", "pipeClamp", "socket", "wedge"] },
-                  size: { ...VEC3, description: "box/wedge 的 [x,y,z]；其它 kind 填 [0,0,0]" },
-                  params: {
-                    type: "object",
-                    description: "cylinder: d,h(,d2)；sphere: d；tube: od,id,h；pipeClamp: width,wall(,gap)；socket: depth,wall(,floor)；box/wedge 不用（填 {}）。用不到的键填 0",
-                    properties: { d: { type: "number" }, d2: { type: "number" }, h: { type: "number" }, od: { type: "number" }, id: { type: "number" }, width: { type: "number" }, wall: { type: "number" }, gap: { type: "number" }, depth: { type: "number" }, floor: { type: "number" } },
-                    required: ["d", "d2", "h", "od", "id", "width", "wall", "gap", "depth", "floor"],
-                    additionalProperties: false,
-                  },
-                  rotate: { ...VEC3, description: "绕 X、Y、Z 的旋转（度），先旋转后平移" },
-                  translate: VEC3,
-                },
-                required: ["name", "kind", "size", "params", "rotate", "translate"],
-                additionalProperties: false,
-              },
+              description: "基本体：{name, kind: box|cylinder|sphere|tube|pipeClamp|socket|wedge, size?: [x,y,z]（box/wedge）, params?: {d,h,d2,od,id,width,wall,gap,depth,floor 中用到的}, rotate?: [rx,ry,rz] 度, translate?: [x,y,z]}",
+              items: { type: "object" },
             },
             ops: {
               type: "array",
-              description: "布尔运算列表，按顺序执行；difference = 第一个输入减去其余",
-              items: {
-                type: "object",
-                properties: {
-                  name: { type: "string" },
-                  op: { type: "string", enum: ["union", "difference", "intersection", "hull"] },
-                  inputs: { type: "array", items: { type: "string" } },
-                  rotate: VEC3,
-                  translate: VEC3,
-                },
-                required: ["name", "op", "inputs", "rotate", "translate"],
-                additionalProperties: false,
-              },
+              description: "布尔运算，按顺序：{name, op: union|difference|intersection|hull, inputs: [名字…], rotate?, translate?}；difference = 第一个减去其余",
+              items: { type: "object" },
             },
             result: { type: "string", description: "最终实体的名字" },
-            placement: {
-              type: "object",
-              description: "在装配坐标里的位置与旋转；不摆放时 position 填 [0,0,-1]（程序视为未摆放）",
-              properties: { position: VEC3, rotation: VEC3 },
-              required: ["position", "rotation"],
-              additionalProperties: false,
-            },
+            placement: { type: "object", description: "装配坐标里的 {position: [x,y,z], rotation: [rx,ry,rz]}；不摆放就省略" },
           },
-          required: ["id", "name", "description", "qty", "printNotes", "shapes", "ops", "result", "placement"],
-          additionalProperties: false,
+          required: ["id", "name", "qty", "shapes", "result"],
         },
       },
     },
     required: ["mode", "parts"],
-    additionalProperties: false,
   },
 };
 
