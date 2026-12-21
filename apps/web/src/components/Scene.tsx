@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
-import { OrbitControls, Grid, GizmoHelper, GizmoViewport } from "@react-three/drei";
+import { OrbitControls, Grid, GizmoHelper, useGizmoContext } from "@react-three/drei";
 import * as THREE from "three";
 import { worldPorts, type Assembly, type FittingTypeId, type ResolvedAssembly, type Vec3 } from "@pvc/core";
 import { fittingGeometry } from "../geometry.ts";
@@ -117,6 +117,70 @@ function PipeMesh({ from, to, radius, selected, onSelect }: { from: Vec3; to: Ve
   );
 }
 
+/* ---------- 自绘坐标轴小部件 ---------- */
+const AXES: { label: string; dir: [number, number, number]; color: string }[] = [
+  { label: "X", dir: [1, 0, 0], color: "#e5484d" },
+  { label: "Y", dir: [0, 0, -1], color: "#30a46c" }, // 我们的 +Y = three 的 -Z（世界绕 X 转了 -90°）
+  { label: "Z", dir: [0, 1, 0], color: "#4f9ee0" },
+];
+const labelTextureCache = new Map<string, THREE.CanvasTexture>();
+function labelTexture(text: string, color: string): THREE.CanvasTexture {
+  const key = `${text}|${color}`;
+  let tex = labelTextureCache.get(key);
+  if (tex) return tex;
+  const size = 128;
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const ctx = c.getContext("2d")!;
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.font = `700 ${size * 0.5}px -apple-system, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+  // 用字形的实际边界居中，而不是靠 baseline 猜
+  const m = ctx.measureText(text);
+  const h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+  ctx.fillText(text, size / 2, size / 2 + h / 2 - m.actualBoundingBoxDescent);
+  tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 4;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  labelTextureCache.set(key, tex);
+  return tex;
+}
+function AxesGizmo({ dark }: { dark: boolean }) {
+  const { tweenCamera } = useGizmoContext();
+  return (
+    <group scale={1}>
+      {AXES.map((a) => {
+        const d = new THREE.Vector3(...a.dir);
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+        return (
+          <group key={a.label}>
+            <mesh position={d.clone().multiplyScalar(0.38)} quaternion={q}>
+              <cylinderGeometry args={[0.035, 0.035, 0.76, 12]} />
+              <meshBasicMaterial color={a.color} />
+            </mesh>
+            <sprite position={d.clone().multiplyScalar(0.98)} scale={[0.52, 0.52, 1]} onClick={(e) => { e.stopPropagation(); tweenCamera(d); }} onPointerOver={() => (document.body.style.cursor = "pointer")} onPointerOut={() => (document.body.style.cursor = "")}>
+              <spriteMaterial map={labelTexture(a.label, a.color)} transparent depthTest={false} />
+            </sprite>
+            <mesh position={d.clone().multiplyScalar(-0.8)} onClick={(e) => { e.stopPropagation(); tweenCamera(d.clone().negate()); }}>
+              <sphereGeometry args={[0.1, 16, 12]} />
+              <meshBasicMaterial color={a.color} transparent opacity={dark ? 0.45 : 0.35} />
+            </mesh>
+          </group>
+        );
+      })}
+      <mesh>
+        <sphereGeometry args={[0.07, 16, 12]} />
+        <meshBasicMaterial color={dark ? "#9aa4b2" : "#6b7280"} />
+      </mesh>
+    </group>
+  );
+}
+
 /** 场景尺度变化时同步相机的裁剪面（Canvas 的 camera 参数只在创建时生效） */
 function CameraRange({ extent }: { extent: number }) {
   const camera = useThree((s) => s.camera);
@@ -193,8 +257,8 @@ export function Scene({ assembly, resolved, selection, onSelect, theme }: {
       </group>
       <Grid args={[extent * 6, extent * 6]} cellSize={100} sectionSize={500} cellThickness={0.8} sectionThickness={1.3} cellColor={T.cell} sectionColor={T.section} fadeDistance={Math.max(6000, extent * 8)} fadeStrength={1.2} infiniteGrid followCamera={false} position={[0, groundZ, 0]} />
       <OrbitControls makeDefault target={[extent * 0.3, extent * 0.3, 0]} minDistance={50} maxDistance={60000} />
-      <GizmoHelper alignment="bottom-center" margin={[80, 70]}>
-        <GizmoViewport labels={["X", "Z", "-Y"]} axisColors={["#e05a5a", "#5ad07a", "#5a8ae0"]} />
+      <GizmoHelper alignment="bottom-center" margin={[80, 70]} renderPriority={2}>
+        <AxesGizmo dark={theme === "dark"} />
       </GizmoHelper>
     </Canvas>
   );
