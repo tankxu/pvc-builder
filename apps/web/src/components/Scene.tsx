@@ -134,9 +134,16 @@ export function Scene({ assembly, resolved, selection, onSelect, theme }: {
     for (const s of assembly.segments) for (const e of [s.from, s.to]) if ("free" in e) m = Math.max(m, ...e.free.map(Math.abs));
     return m;
   }, [assembly]);
+  // 地面网格放在结构最低点之下：轴线在 z=0 时管身会穿过 z=0 平面，网格线和管面深度打架会闪烁
+  const groundZ = useMemo(() => {
+    let minZ = 0;
+    for (const n of assembly.nodes) minZ = Math.min(minZ, n.position[2] - fittingDims(assembly, n.fitting).outerDiameter / 2);
+    for (const s of assembly.segments) for (const e of [s.from, s.to]) if ("free" in e) minZ = Math.min(minZ, e.free[2] - radius);
+    return Math.floor(minZ) - 1;
+  }, [assembly, radius]);
   const selectedNode = selection?.type === "node" ? selection.id : selection?.type === "port" ? selection.node : null;
   return (
-    <Canvas camera={{ position: [extent * 1.2, extent * 0.9, extent * 1.4], fov: 45, near: 1, far: extent * 20 }} onPointerMissed={() => onSelect(null)}>
+    <Canvas camera={{ position: [extent * 1.2, extent * 0.9, extent * 1.4], fov: 45, near: 5, far: extent * 16 }} gl={{ antialias: true, logarithmicDepthBuffer: true }} onPointerMissed={() => onSelect(null)}>
       <color attach="background" args={[T.bg]} />
       <fog attach="fog" args={[T.fog, extent * 4, extent * 12]} />
       <ambientLight intensity={theme === "light" ? 0.9 : 0.6} />
@@ -172,7 +179,7 @@ export function Scene({ assembly, resolved, selection, onSelect, theme }: {
           );
         })}
       </group>
-      <Grid args={[extent * 6, extent * 6]} cellSize={100} sectionSize={500} cellColor={T.cell} sectionColor={T.section} fadeDistance={extent * 8} infiniteGrid position={[0, -0.5, 0]} />
+      <Grid args={[extent * 6, extent * 6]} cellSize={100} sectionSize={500} cellThickness={0.8} sectionThickness={1.3} cellColor={T.cell} sectionColor={T.section} fadeDistance={extent * 5} fadeStrength={1.6} infiniteGrid followCamera={false} position={[0, groundZ, 0]} />
       <OrbitControls makeDefault target={[extent * 0.3, extent * 0.3, 0]} />
       <GizmoHelper alignment="bottom-center" margin={[80, 70]}>
         <GizmoViewport labels={["X", "Z", "-Y"]} axisColors={["#e05a5a", "#5ad07a", "#5a8ae0"]} />
