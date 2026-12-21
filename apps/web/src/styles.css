@@ -387,3 +387,26 @@ select { appearance: none; -webkit-appearance: none; background-image: linear-gr
 .slider::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--panel-solid); border: 2px solid var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
 .slider:hover::-webkit-slider-thumb, .slider:active::-webkit-slider-thumb { transform: scale(1.12); box-shadow: 0 0 0 4px var(--accent-soft), 0 1px 3px rgba(0,0,0,.2); }
 .slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--accent-soft); }
+
+/* 用户菜单 */
+.user-menu { position: relative; }
+.avatar-btn { border: 0; background: transparent; padding: 2px; border-radius: 50%; cursor: pointer; display: grid; place-items: center; }
+.avatar-btn.open .avatar, .avatar-btn:hover .avatar { box-shadow: 0 0 0 3px var(--accent-soft); }
+.avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 650; font-size: 13px; display: grid; place-items: center; }
+.avatar.lg { width: 38px; height: 38px; font-size: 16px; }
+.menu { position: absolute; right: 0; top: calc(100% + 10px); width: 280px; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 6px; z-index: 20; animation: rise .14s var(--ease); }
+.menu-head { display: flex; align-items: center; gap: 10px; padding: 10px 10px 12px; }
+.menu-id { min-width: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.menu-email { font-weight: 600; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-id .badge { margin-left: 0; }
+.menu-sec { border-top: 1px solid var(--line); padding: 10px 10px 8px; display: flex; flex-direction: column; gap: 6px; }
+.menu-sec-title { font-size: 11px; font-weight: 650; color: var(--text-3); text-transform: uppercase; letter-spacing: .05em; }
+.usage-row { display: flex; align-items: baseline; gap: 8px; }
+.usage-row b { font-size: 20px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.usage-bar { height: 6px; border-radius: 999px; background: var(--panel-3); overflow: hidden; }
+.usage-bar span { display: block; height: 100%; background: var(--accent); border-radius: 999px; transition: width .3s var(--ease); }
+.usage-bar span.warn { background: var(--warn); } .usage-bar span.full { background: var(--bad); }
+.menu-sec .btn.block { margin-top: 4px; justify-content: center; gap: 8px; }
+.menu-item { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; padding: 8px 6px; border-radius: 8px; cursor: pointer; color: var(--text); text-align: left; }
+.menu-item:hover { background: var(--hover); }
+.menu-item svg { width: 16px; height: 16px; color: var(--text-2); }

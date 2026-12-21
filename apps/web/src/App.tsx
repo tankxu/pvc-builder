@@ -7,13 +7,14 @@ import { Scene } from "./components/Scene.tsx";
 import { Inspector } from "./components/Inspector.tsx";
 import { BomPanel } from "./components/BomPanel.tsx";
 import { LoginDialog } from "./components/LoginDialog.tsx";
+import { UserMenu } from "./components/UserMenu.tsx";
 import { AddPanel } from "./components/panels/AddPanel.tsx";
 import { TemplatesPanel } from "./components/panels/TemplatesPanel.tsx";
 import { SettingsPanel } from "./components/panels/SettingsPanel.tsx";
 import { ProjectsPanel } from "./components/panels/ProjectsPanel.tsx";
 import { AiPanel } from "./components/panels/AiPanel.tsx";
 import { IconButton, Panel, Segmented, Toasts, toast } from "./components/ui.tsx";
-import { IBox, IChevronLeft, IChevronRight, IFolder, ILogout, IMoon, IPlus, IRedo, ISliders, ISparkles, ISun, IUndo, IUser } from "./components/icons.tsx";
+import { IBox, IChevronLeft, IChevronRight, IFolder, IMoon, IPlus, IRedo, ISliders, ISparkles, ISun, IUndo } from "./components/icons.tsx";
 
 export type Selection =
   | { type: "node"; id: string }
@@ -153,10 +154,7 @@ export default function App() {
         <IconButton label={theme === "dark" ? "切换到浅色" : "切换到深色"} onClick={toggleTheme}>{theme === "dark" ? <ISun /> : <IMoon />}</IconButton>
         <div className="divider" />
         {user ? (
-          <>
-            <span className="user"><IUser /> {user.email}</span>
-            <IconButton label="退出登录" onClick={() => void logout()}><ILogout /></IconButton>
-          </>
+          <UserMenu user={user} billing={billing} onBilling={setBilling} onLogout={() => void logout()} />
         ) : (
           <button type="button" className="btn primary sm" onClick={() => setShowLogin(true)}>登录</button>
         )}
