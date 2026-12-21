@@ -1,0 +1,8 @@
+node_modules/
+dist/
+out/
+*.stl
+!docs/**/*.stl
+.DS_Store
+*.log
+.env
