@@ -279,7 +279,7 @@ export function Scene({ assembly, resolved, selection, onSelect, theme }: {
       </group>
       <Grid args={[extent * 6, extent * 6]} cellSize={100} sectionSize={500} cellThickness={0.8} sectionThickness={1.3} cellColor={T.cell} sectionColor={T.section} fadeDistance={Math.max(6000, extent * 8)} fadeStrength={1.2} infiniteGrid followCamera={false} position={[0, groundZ, 0]} />
       <OrbitControls makeDefault target={[extent * 0.3, extent * 0.3, 0]} minDistance={50} maxDistance={60000} />
-      <GizmoHelper alignment="bottom-center" margin={[80, 70]} renderPriority={2}>
+      <GizmoHelper alignment="bottom-center" margin={[80, 70]}>
         <AxesGizmo dark={theme === "dark"} />
       </GizmoHelper>
     </Canvas>
