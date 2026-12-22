@@ -49,9 +49,11 @@ export function ProjectsPanel({ assembly, onChange, onSelect, user, projects, pr
       <Field label="方案名">
         <input value={assembly.name} onChange={(e) => onChange({ ...assembly, name: e.target.value })} />
       </Field>
-      {projectId && <p className="hint">当前关联云端方案「{projects.find((p) => p.id === projectId)?.name ?? "…"}」，「保存」会覆盖它；「另存」或「新建」不会。</p>}
+      {projectId
+        ? <p className="hint">已关联云端方案「{projects.find((p) => p.id === projectId)?.name ?? "…"}」，改动会自动保存。「另存」复制成一份新方案，「新建」清空画布并解除关联（原方案不受影响）。</p>
+        : user && <p className="hint">当前是本地草稿。「保存到云端」或让 AI 应用一次方案后会自动同步，之后的改动自动保存。</p>}
       <div className="btn-row">
-        <button type="button" className="btn primary" disabled={saving} onClick={() => void save(false)}>{projectId ? "保存" : "保存到云端"}</button>
+        <button type="button" className="btn primary" disabled={saving} onClick={() => void save(false)}>{projectId ? "立即保存" : "保存到云端"}</button>
         {projectId && <button type="button" className="btn" disabled={saving} onClick={() => void save(true)}>另存</button>}
         <button type="button" className="btn" onClick={() => { onChange(emptyAssembly(assembly.pipe)); onSelect(null); onNew(); toast("已新建空方案（与云端方案解除关联）"); }}>新建</button>
       </div>

@@ -62,9 +62,10 @@ function demoMessages(): UiMessage[] {
   ];
 }
 
-export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, billing, onBilling, projectId, onRequireLogin, onClose }: {
+export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, billing, onBilling, projectId, onApplied, onRequireLogin, onClose }: {
   assembly: Assembly; onChange: (a: Assembly) => void; onSelect: (s: Selection) => void;
-  user: User | null; aiEnabled: boolean; billing: Billing | null; onBilling: (b: Billing | null) => void; projectId: string | null; onRequireLogin: () => void; onClose: () => void;
+  user: User | null; aiEnabled: boolean; billing: Billing | null; onBilling: (b: Billing | null) => void; projectId: string | null;
+  onApplied?: (a: Assembly) => void; onRequireLogin: () => void; onClose: () => void;
 }) {
   const exhausted = Boolean(billing && billing.remainingUsd !== null && billing.remainingUsd <= 0.0005);
   const [messages, setMessages] = useState<UiMessage[]>(() => {
@@ -86,6 +87,12 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, billing
   const stepsRef = useRef<Step[]>([]);
   const startRef = useRef(0);
 
+  // 草稿会话在自动保存成云端方案后跟着迁移到新 key，别让对话"消失"
+  const prevProjectRef = useRef(projectId);
+  useEffect(() => {
+    if (prevProjectRef.current === null && projectId) { try { localStorage.removeItem(storageKey(null)); } catch { /* ignore */ } }
+    prevProjectRef.current = projectId;
+  }, [projectId]);
   useEffect(() => {
     const key = storageKey(projectId);
     const stripped = stripForStorage(messages);
@@ -118,7 +125,7 @@ export function AiPanel({ assembly, onChange, onSelect, user, aiEnabled, billing
     else if (e.type === "plan") {
       const s = ensureStep("validate", "选接头并校验"); s.status = "done"; s.endedAt = Date.now();
       s.detail = e.problems.length ? `已应用 · ${e.problems.length} 条提醒` : "通过 · 已应用到画布";
-      onChange(e.assembly); onSelect(null);
+      onChange(e.assembly); onSelect(null); onApplied?.(e.assembly);
       livePlanRef.current = { name: e.assembly.name, ...e.summary, problems: e.problems };
       toast(`已应用「${e.assembly.name}」：${e.summary.nodes} 个接头、${e.summary.segments} 根管`, "success");
     } else if (e.type === "text") { ensureStep("reply", "撰写回复"); setLiveText((t) => t + e.delta); }

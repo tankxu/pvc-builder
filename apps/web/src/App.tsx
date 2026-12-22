@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildBom, resolveAssembly, type Assembly } from "@pvc/core";
 import { api, type Billing, type ProjectMeta, type User } from "./api.ts";
 import { pipes, starterAssembly } from "./model.ts";
@@ -80,6 +80,46 @@ export default function App() {
   const refreshProjects = useCallback(async () => {
     try { setProjects((await api.listProjects()).projects); } catch { setProjects([]); }
   }, []);
+
+  /* --- 云端自动保存：已关联云端方案时，改动 1.5 s 后自动 PUT；AI 应用方案且未关联时自动新建 --- */
+  type SaveState = "saved" | "dirty" | "saving" | "error";
+  const [saveState, setSaveState] = useState<SaveState>("saved");
+  const lastSavedRef = useRef<string>("");
+  const saveSeqRef = useRef(0);
+  const markSaved = useCallback((a: Assembly) => { lastSavedRef.current = JSON.stringify(a); setSaveState("saved"); }, []);
+  useEffect(() => {
+    if (!user || !projectId) return;
+    const json = JSON.stringify(assembly);
+    if (json === lastSavedRef.current) return;
+    if (assembly.nodes.length === 0 && assembly.segments.length === 0) return; // 空画布不自动覆盖云端，防误删
+    setSaveState("dirty");
+    const seq = ++saveSeqRef.current;
+    const t = setTimeout(async () => {
+      setSaveState("saving");
+      try {
+        await api.updateProject(projectId, assembly.name || "未命名", assembly);
+        if (seq !== saveSeqRef.current) return; // 期间又改了，等下一次
+        lastSavedRef.current = json;
+        setSaveState("saved");
+        setProjects((ps) => ps.map((p) => (p.id === projectId ? { ...p, name: assembly.name || "未命名", updated_at: Date.now() } : p)));
+      } catch (e) {
+        if (seq !== saveSeqRef.current) return;
+        setSaveState("error");
+        toast(`自动保存失败：${(e as Error).message}`, "error");
+      }
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [assembly, user, projectId]);
+  const onAiApplied = useCallback(async (a: Assembly) => {
+    if (!user || projectId) return; // 已关联：交给上面的自动保存
+    try {
+      const { project } = await api.createProject(a.name || "未命名", a);
+      markSaved(a);
+      setProjectId(project.id);
+      void refreshProjects();
+      toast(`已自动保存到云端「${project.name}」`, "success");
+    } catch (e) { toast(`自动保存失败：${(e as Error).message}`, "error"); }
+  }, [user, projectId, markSaved, refreshProjects]);
   useEffect(() => {
     api.me().then((r) => { setUser(r.user); setAiEnabled(r.aiEnabled); setBilling(r.billing); if (r.user) void refreshProjects(); }).catch(() => undefined);
   }, [refreshProjects]);
@@ -112,6 +152,7 @@ export default function App() {
     try {
       const { project } = await api.getProject(id);
       setAssembly(project.assembly);
+      markSaved(project.assembly);
       setProjectId(project.id);
       setSelectionRaw(null);
       toast(`已打开「${project.name}」`);
@@ -138,7 +179,9 @@ export default function App() {
         <div className="brand"><img className="logo" src="/logo.svg" width={22} height={22} alt="" />PVC Builder</div>
         <div className="divider" />
         <input className="title-input" value={assembly.name} onChange={(e) => setAssembly({ ...assembly, name: e.target.value })} aria-label="方案名" />
-        {projectId && <span className="pill">云端</span>}
+        {projectId
+          ? <span className={`pill save-${saveState}`} title="已关联云端方案，改动会自动保存">{saveState === "saving" ? "保存中…" : saveState === "dirty" ? "待保存" : saveState === "error" ? "保存失败" : "云端 · 已保存"}</span>
+          : user && <span className="pill muted" title="未关联云端方案，仅存在本机；AI 应用方案或在「方案」面板保存后会自动同步">本地草稿</span>}
       </div>
 
       {/* 顶部中：状态 */}
@@ -181,14 +224,14 @@ export default function App() {
             user={user}
             projects={projects}
             projectId={projectId}
-            onSaved={(p) => { setProjectId(p.id); void refreshProjects(); }}
+            onSaved={(p) => { markSaved(assembly); setProjectId(p.id); void refreshProjects(); }}
             onOpen={(id) => void openProject(id)}
             onDeleted={(id) => { if (id === projectId) setProjectId(null); void refreshProjects(); }}
             onNew={() => setProjectId(null)}
             onRequireLogin={() => setShowLogin(true)}
           />
         )}
-        {dock === "ai" && <AiPanel {...panelProps} user={user} aiEnabled={aiEnabled} billing={billing} onBilling={setBilling} projectId={projectId} onRequireLogin={() => setShowLogin(true)} />}
+        {dock === "ai" && <AiPanel {...panelProps} user={user} aiEnabled={aiEnabled} billing={billing} onBilling={setBilling} projectId={projectId} onApplied={(a) => void onAiApplied(a)} onRequireLogin={() => setShowLogin(true)} />}
       </div>
 
       {/* 右侧：编辑 / 物料清单 */}

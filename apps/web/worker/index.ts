@@ -91,6 +91,11 @@ async function snapshotVersion(env: Env, projectId: string, userId: string): Pro
   // 覆盖前把旧内容存一份，误覆盖可找回；表惰性创建
   const prev = await env.DB.prepare("SELECT name, assembly_json, updated_at FROM projects WHERE id = ? AND user_id = ?").bind(projectId, userId).first<{ name: string; assembly_json: string; updated_at: number }>();
   if (!prev) return;
+  // 自动保存很频繁：10 分钟内只留一个检查点，每个方案最多 50 个版本
+  try {
+    const last = await env.DB.prepare("SELECT created_at FROM project_versions WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(projectId).first<{ created_at: number }>();
+    if (last && now() - last.created_at < 10 * 60 * 1000) return;
+  } catch { /* 表还没建，继续 */ }
   const insert = () => env.DB.prepare("INSERT INTO project_versions (id, project_id, user_id, name, assembly_json, saved_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .bind(crypto.randomUUID(), projectId, userId, prev.name, prev.assembly_json, prev.updated_at, now()).run();
   try { await insert(); } catch {
@@ -98,6 +103,9 @@ async function snapshotVersion(env: Env, projectId: string, userId: string): Pro
     await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_versions_project ON project_versions(project_id, created_at DESC)").run();
     await insert();
   }
+  try {
+    await env.DB.prepare("DELETE FROM project_versions WHERE project_id = ? AND id NOT IN (SELECT id FROM project_versions WHERE project_id = ? ORDER BY created_at DESC LIMIT 50)").bind(projectId, projectId).run();
+  } catch { /* 清理失败不影响保存 */ }
 }
 route("GET", "/api/projects/:id/versions", async (req, env, p) => {
   const user = await requireUser(env, req);

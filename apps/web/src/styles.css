@@ -58,6 +58,9 @@ small { font-size: 11px; }
 .title-input:hover { background: var(--hover); }
 .title-input:focus { outline: none; background: var(--input-bg); box-shadow: 0 0 0 2px var(--accent-soft); }
 .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; white-space: nowrap; flex: none; }
+.pill.muted { background: var(--panel-3); color: var(--text-2); }
+.pill.save-dirty, .pill.save-saving { background: var(--panel-3); color: var(--text-2); }
+.pill.save-error { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
 .badge { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: var(--panel-3); color: var(--text-2); margin-left: 6px; font-weight: 500; white-space: nowrap; flex: none; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
 .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
