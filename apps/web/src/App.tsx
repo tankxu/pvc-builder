@@ -14,7 +14,7 @@ import { SettingsPanel } from "./components/panels/SettingsPanel.tsx";
 import { ProjectsPanel } from "./components/panels/ProjectsPanel.tsx";
 import { AiPanel } from "./components/panels/AiPanel.tsx";
 import { IconButton, Panel, Segmented, Toasts, toast } from "./components/ui.tsx";
-import { IBox, IChevronLeft, IChevronRight, IFolder, IMoon, IPlus, IRedo, ISliders, ISparkles, ISun, IUndo } from "./components/icons.tsx";
+import { IBox, IChevronLeft, IChevronRight, IFolder, IList, IMoon, IPlus, IRedo, ISliders, ISparkles, ISun, IUndo } from "./components/icons.tsx";
 
 export type Selection =
   | { type: "node"; id: string }
@@ -24,6 +24,17 @@ export type Selection =
 
 type Dock = "add" | "templates" | "ai" | "settings" | "projects";
 const LS_KEY = "pvc-builder:draft";
+const MOBILE_MQ = "(max-width: 820px)";
+function useIsMobile(): boolean {
+  const [m, setM] = useState(() => typeof matchMedia !== "undefined" && matchMedia(MOBILE_MQ).matches);
+  useEffect(() => {
+    const mq = matchMedia(MOBILE_MQ);
+    const on = () => setM(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return m;
+}
 
 function loadDraft(): Assembly {
   try {
@@ -35,6 +46,7 @@ function loadDraft(): Assembly {
 
 export default function App() {
   const [theme, toggleTheme] = useTheme();
+  const isMobile = useIsMobile();
   const [assembly, setAssemblyRaw] = useState<Assembly>(loadDraft);
   const [history, setHistory] = useState<Assembly[]>([]);
   const [future, setFuture] = useState<Assembly[]>([]);
@@ -50,7 +62,7 @@ export default function App() {
     return q && ["add", "templates", "ai", "settings", "projects"].includes(q) ? (q as Dock) : null;
   });
   const [rightTab, setRightTab] = useState<"edit" | "bom">(() => (new URLSearchParams(location.search).get("tab") === "edit" ? "edit" : "bom"));
-  const [rightOpen, setRightOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(() => !(typeof matchMedia !== "undefined" && matchMedia(MOBILE_MQ).matches));
 
   const setAssembly = useCallback((a: Assembly) => {
     setAssemblyRaw((prev) => { setHistory((h) => [...h.slice(-49), prev]); return a; });
@@ -58,8 +70,8 @@ export default function App() {
   }, []);
   const setSelection = useCallback((s: Selection) => {
     setSelectionRaw(s);
-    if (s) { setRightTab("edit"); setRightOpen(true); }
-  }, []);
+    if (s) { setRightTab("edit"); setRightOpen(true); if (isMobile) setDock(null); }
+  }, [isMobile]);
   const undo = useCallback(() => {
     setHistory((h) => {
       if (!h.length) return h;
@@ -164,14 +176,16 @@ export default function App() {
     toast("已退出登录");
   };
 
-  const toggleDock = (d: Dock) => setDock((cur) => (cur === d ? null : d));
+  // 手机上两个抽屉都在底部，只留一个
+  const toggleDock = (d: Dock) => setDock((cur) => { const next = cur === d ? null : d; if (next && isMobile) setRightOpen(false); return next; });
+  const openRight = () => { setRightOpen(true); if (isMobile) setDock(null); };
   const panelProps = { assembly, onChange: setAssembly, onSelect: setSelection, onClose: () => setDock(null) };
   const status = resolved.errors.length ? { cls: "bad", text: `${resolved.errors.length} 个错误` } : resolved.warnings.length ? { cls: "warn", text: `${resolved.warnings.length} 个警告` } : { cls: "ok", text: "方案有效" };
 
   return (
     <div className="app">
       <div className="canvas">
-        <Scene assembly={assembly} resolved={resolved} selection={selection} onSelect={setSelection} theme={theme} />
+        <Scene assembly={assembly} resolved={resolved} selection={selection} onSelect={setSelection} theme={theme} compact={isMobile} />
       </div>
 
       {/* 顶部左：品牌 + 方案名 */}
@@ -211,6 +225,7 @@ export default function App() {
         <div className="dock-sep" />
         <IconButton label="管材与接头" active={dock === "settings"} onClick={() => toggleDock("settings")}><ISliders /></IconButton>
         <IconButton label="方案" active={dock === "projects"} onClick={() => toggleDock("projects")}><IFolder /></IconButton>
+        {isMobile && <IconButton label="编辑 / 物料清单" active={rightOpen} onClick={() => (rightOpen ? setRightOpen(false) : openRight())}><IList /></IconButton>}
       </nav>
 
       {/* Dock 对应面板 */}
@@ -243,8 +258,8 @@ export default function App() {
           {rightTab === "edit" ? <Inspector assembly={assembly} selection={selection} onChange={setAssembly} onSelect={setSelection} /> : <BomPanel assembly={assembly} bom={bom} />}
         </Panel>
       </div>
-      {!rightOpen && (
-        <button type="button" className="edge-tab" onClick={() => setRightOpen(true)} aria-label="打开面板"><IChevronLeft /></button>
+      {!rightOpen && !isMobile && (
+        <button type="button" className="edge-tab" onClick={openRight} aria-label="打开面板"><IChevronLeft /></button>
       )}
       {rightOpen && <span className="sr-only"><IChevronRight /></span>}
 
